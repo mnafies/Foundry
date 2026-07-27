@@ -5,7 +5,7 @@
 // Programs are executed directly with an argument array — never through a
 // shell — so nothing in a tool name or argument can be interpreted as shell
 // syntax.
-package runtime
+package exec
 
 import (
 	"context"

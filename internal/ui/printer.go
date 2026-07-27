@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/mnafies/foundry/internal/doctor"
@@ -18,14 +19,17 @@ const (
 
 	symbolOK      = "✓"
 	symbolMissing = "✗"
+	symbolWarn    = "!"
+	symbolKept    = "="
 
 	labelMissing = "missing"
 	labelUnknown = "unknown"
 
-	colorReset = "\033[0m"
-	colorGreen = "\033[32m"
-	colorRed   = "\033[31m"
-	colorDim   = "\033[2m"
+	colorReset  = "\033[0m"
+	colorGreen  = "\033[32m"
+	colorRed    = "\033[31m"
+	colorYellow = "\033[33m"
+	colorDim    = "\033[2m"
 )
 
 // Printer writes Foundry output to a stream.
@@ -124,6 +128,21 @@ func nameColumn(report doctor.Report) int {
 	}
 	return width
 }
+
+// columnFor sizes a label column to the widest of n labels.
+func columnFor(n int, label func(i int) string) int {
+	width := minNameCol
+	for i := 0; i < n; i++ {
+		if runes := len([]rune(label(i))); runes > width {
+			width = runes
+		}
+	}
+	return width
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func join(values []string, sep string) string { return strings.Join(values, sep) }
 
 func supportsColor(out io.Writer) bool {
 	if _, set := os.LookupEnv("NO_COLOR"); set {

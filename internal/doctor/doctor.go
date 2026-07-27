@@ -10,14 +10,14 @@ package doctor
 import (
 	"context"
 
+	"github.com/mnafies/foundry/internal/exec"
 	"github.com/mnafies/foundry/internal/provider"
-	"github.com/mnafies/foundry/internal/runtime"
 )
 
 // DefaultCheckers is the standard Foundry registry: the environment toolchain
 // followed by every known AI provider. Callers may filter or extend the slice
 // before handing it to NewRunner.
-func DefaultCheckers(e runtime.Executor) []Checker {
+func DefaultCheckers(e exec.Executor) []Checker {
 	checkers := []Checker{
 		NewGitChecker(e),
 		NewGoChecker(e),
@@ -29,7 +29,7 @@ func DefaultCheckers(e runtime.Executor) []Checker {
 
 // ProviderCheckers wraps every known AI provider as a Checker. Adding a
 // provider to internal/provider is enough to have the doctor report on it.
-func ProviderCheckers(e runtime.Executor) []Checker {
+func ProviderCheckers(e exec.Executor) []Checker {
 	providers := provider.All()
 	checkers := make([]Checker, 0, len(providers))
 	for _, p := range providers {
@@ -40,9 +40,9 @@ func ProviderCheckers(e runtime.Executor) []Checker {
 
 // Run is the entry point used by the CLI: inspect the given host with the
 // standard registry.
-func Run(ctx context.Context, e runtime.Executor) Report {
+func Run(ctx context.Context, e exec.Executor) Report {
 	if e == nil {
-		e = runtime.System()
+		e = exec.System()
 	}
 	return NewRunner(DefaultCheckers(e)).Run(ctx)
 }
@@ -51,7 +51,7 @@ func Run(ctx context.Context, e runtime.Executor) Report {
 // adapter lives here so internal/provider stays unaware of the doctor.
 type providerChecker struct {
 	provider provider.Provider
-	exec     runtime.Executor
+	exec     exec.Executor
 }
 
 func (p providerChecker) Name() string       { return p.provider.Name() }

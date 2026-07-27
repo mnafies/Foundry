@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/mnafies/foundry/internal/version"
 )
+
+// ErrReported marks a failure a command has already explained in its own
+// output. Execute exits non-zero without printing anything further.
+var ErrReported = errors.New("reported")
 
 // NewRootCommand builds the Foundry command tree. Commands are constructed
 // rather than declared as package variables, so nothing here is global mutable
@@ -31,7 +36,14 @@ them to work building software autonomously.`,
 	}
 
 	root.SetVersionTemplate(version.Name + " {{.Version}}\n")
-	root.AddCommand(newDoctorCommand(), newVersionCommand())
+	root.AddCommand(
+		newDoctorCommand(),
+		newVersionCommand(),
+		newRuntimeCommand(),
+		newMemoryCommand(),
+		newStatusCommand(),
+		newResumeCommand(),
+	)
 	return root
 }
 
@@ -40,7 +52,13 @@ func Execute() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := NewRootCommand().ExecuteContext(ctx); err != nil {
+	err := NewRootCommand().ExecuteContext(ctx)
+	switch {
+	case err == nil:
+		return
+	case errors.Is(err, ErrReported):
+		os.Exit(1)
+	default:
 		fmt.Fprintln(os.Stderr, "foundry:", err)
 		os.Exit(1)
 	}

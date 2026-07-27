@@ -1,9 +1,9 @@
 package doctor
 
-import "github.com/mnafies/foundry/internal/runtime"
+import "github.com/mnafies/foundry/internal/exec"
 
 // NewGitChecker detects Git, the substrate every Foundry workspace is built on.
-func NewGitChecker(e runtime.Executor) Checker {
+func NewGitChecker(e exec.Executor) Checker {
 	return binaryChecker{
 		name:        "Git",
 		category:    CategoryEnvironment,

@@ -3,7 +3,7 @@ package doctor
 import (
 	"context"
 
-	"github.com/mnafies/foundry/internal/runtime"
+	"github.com/mnafies/foundry/internal/exec"
 )
 
 // Category groups related checks in the report.
@@ -74,19 +74,19 @@ type binaryChecker struct {
 	requirement Requirement
 	candidates  []string
 	versionArgs []string
-	exec        runtime.Executor
+	exec        exec.Executor
 }
 
 func (b binaryChecker) Name() string             { return b.name }
 func (b binaryChecker) Category() Category       { return b.category }
 func (b binaryChecker) Requirement() Requirement { return b.requirement }
 func (b binaryChecker) Check(ctx context.Context) Result {
-	return fromDetection(b.name, runtime.Detect(ctx, b.exec, b.candidates, b.versionArgs))
+	return fromDetection(b.name, exec.Detect(ctx, b.exec, b.candidates, b.versionArgs))
 }
 
 // fromDetection adapts the runtime's host-level detection into a doctor
 // Result. It is the only place the two vocabularies meet.
-func fromDetection(name string, d runtime.Detection) Result {
+func fromDetection(name string, d exec.Detection) Result {
 	return Result{
 		Name:    name,
 		Version: d.Version,
