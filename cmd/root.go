@@ -1,51 +1,50 @@
-/*
-Copyright © 2026 NAME HERE <EMAIL ADDRESS>
-
-*/
+// Package cmd wires the Foundry CLI. Commands parse input, delegate to
+// internal packages and render results — they hold no business logic.
 package cmd
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
+
+	"github.com/mnafies/foundry/internal/version"
 )
 
+// ErrReported marks a failure a command has already explained to the user.
+// Execute exits non-zero without printing anything further.
+var ErrReported = errors.New("reported")
 
-
-// rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:   "foundry",
-	Short: "A brief description of your application",
-	Long: `A longer description that spans multiple lines and likely contains
-examples and usage of using your application. For example:
+	Use:     "foundry",
+	Short:   version.Tagline,
+	Version: version.Version,
+	Long: version.Name + " is the " + version.Tagline + `.
 
-Cobra is a CLI library for Go that empowers applications.
-This application is a tool to generate the needed files
-to quickly create a Cobra application.`,
-	// Uncomment the following line if your bare application
-	// has an action associated with it:
-	// Run: func(cmd *cobra.Command, args []string) { },
+Foundry manages AI engineers — Claude Code, Codex, Gemini and ORCH — and puts
+them to work building software autonomously: it provisions the environment,
+assigns the work, and keeps the org running.`,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
-// Execute adds all child commands to the root command and sets flags appropriately.
-// This is called by main.main(). It only needs to happen once to the rootCmd.
+// Execute runs the CLI under a signal-aware context. It is called by main.
 func Execute() {
-	err := rootCmd.Execute()
-	if err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err := rootCmd.ExecuteContext(ctx)
+	switch {
+	case err == nil:
+		return
+	case errors.Is(err, ErrReported):
+		os.Exit(1)
+	default:
+		fmt.Fprintln(os.Stderr, "foundry:", err)
 		os.Exit(1)
 	}
 }
-
-func init() {
-	// Here you will define your flags and configuration settings.
-	// Cobra supports persistent flags, which, if defined here,
-	// will be global for your application.
-
-	// rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.foundry.yaml)")
-
-	// Cobra also supports local flags, which will only run
-	// when this action is called directly.
-	rootCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
-}
-
-
