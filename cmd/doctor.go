@@ -1,40 +1,32 @@
-/*
-Copyright © 2026 NAME HERE <EMAIL ADDRESS>
-
-*/
 package cmd
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
+
+	"github.com/mnafies/foundry/internal/doctor"
+	"github.com/mnafies/foundry/internal/ui"
 )
 
-// doctorCmd represents the doctor command
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: "A brief description of your command",
-	Long: `A longer description that spans multiple lines and likely contains examples
-and usage of using your command. For example:
+	Short: "Inspect the environment Foundry needs to operate",
+	Long: `Doctor checks the host for the toolchain Foundry depends on and for the AI
+engineers it can put to work, then reports what is ready and what is missing.
 
-Cobra is a CLI library for Go that empowers applications.
-This application is a tool to generate the needed files
-to quickly create a Cobra application.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("doctor called")
+Exits non-zero when the environment cannot run Foundry.`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		report := doctor.Run(cmd.Context())
+		ui.NewPrinter(cmd.OutOrStdout()).Doctor(report)
+
+		if !report.Ready() {
+			// The report already lists the blockers; exit non-zero quietly.
+			return ErrReported
+		}
+		return nil
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(doctorCmd)
-
-	// Here you will define your flags and configuration settings.
-
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
-	// doctorCmd.PersistentFlags().String("foo", "", "A help for foo")
-
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// doctorCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
 }
