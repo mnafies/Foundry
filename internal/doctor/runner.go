@@ -6,27 +6,29 @@ import (
 	"sync"
 )
 
-// Section groups related checks under one heading in the report.
+// Section groups the results of one category for display.
 type Section struct {
-	Title   string
-	Results []Result
+	Category Category
+	Results  []Result
 }
 
 // Report is the full outcome of a doctor run.
 type Report struct {
 	Sections []Section
 
-	// Blockers explain why the environment is not ready. Empty means ready.
+	// Blockers explain why the environment is not ready: one entry per
+	// missing Required tool. Empty means ready.
 	Blockers []string
 }
 
-// Ready reports whether the host can run Foundry.
+// Ready reports whether the host can run Foundry. Only Required tools count,
+// so a missing AI provider never makes an environment unready.
 func (r Report) Ready() bool { return len(r.Blockers) == 0 }
 
-// Passed counts checks that found their tool.
+// Passed counts checks, across every category, that found their tool.
 func (r Report) Passed() int { return r.count(true) }
 
-// Missing counts checks that did not find their tool.
+// Missing counts checks, across every category, that did not.
 func (r Report) Missing() int { return r.count(false) }
 
 func (r Report) count(found bool) int {
@@ -41,102 +43,97 @@ func (r Report) count(found bool) int {
 	return n
 }
 
-// Runner holds the registered checkers and executes them.
-// The zero value is ready to use; use New for the standard registry.
+// Runner executes an injected set of checkers. It knows nothing about any
+// individual tool: grouping comes from Category and readiness from
+// Requirement, so adding a checker never means touching this file.
 type Runner struct {
-	sections []*sectionSpec
-}
-
-type sectionSpec struct {
-	title    string
-	anyOf    bool
 	checkers []Checker
 }
 
-// Register adds checkers to a section, creating it on first use.
-// Sections and checkers are reported in registration order.
-func (r *Runner) Register(title string, checkers ...Checker) {
-	r.section(title).checkers = append(r.section(title).checkers, checkers...)
+// NewRunner builds a Runner over the given checkers.
+func NewRunner(checkers []Checker) *Runner {
+	return &Runner{checkers: checkers}
 }
 
-// RegisterAny behaves like Register but marks the section as satisfied by a
-// single hit: the environment is only blocked when none of its checks pass.
-func (r *Runner) RegisterAny(title string, checkers ...Checker) {
-	spec := r.section(title)
-	spec.anyOf = true
-	spec.checkers = append(spec.checkers, checkers...)
-}
-
-func (r *Runner) section(title string) *sectionSpec {
-	for _, spec := range r.sections {
-		if spec.title == title {
-			return spec
-		}
-	}
-	spec := &sectionSpec{title: title}
-	r.sections = append(r.sections, spec)
-	return spec
-}
-
-// Run executes every registered checker concurrently and assembles the report.
-// Checks are independent probes of the host, so there is nothing to serialize;
-// ordering of the output is preserved regardless of completion order.
+// Run executes every checker and assembles the report.
+//
+// Checks are independent host probes with nothing to serialize, so they run
+// concurrently; output order follows Categories() and registration order,
+// never completion order.
 func (r *Runner) Run(ctx context.Context) Report {
-	report := Report{Sections: make([]Section, len(r.sections))}
+	results := make([]Result, len(r.checkers))
 
 	var wg sync.WaitGroup
-	for i, spec := range r.sections {
-		report.Sections[i] = Section{Title: spec.title, Results: make([]Result, len(spec.checkers))}
-		for j, checker := range spec.checkers {
-			wg.Add(1)
-			go func(section *Section, index int, checker Checker) {
-				defer wg.Done()
-				section.Results[index] = safeCheck(ctx, checker)
-			}(&report.Sections[i], j, checker)
-		}
+	for i, checker := range r.checkers {
+		wg.Add(1)
+		go func(i int, checker Checker) {
+			defer wg.Done()
+			results[i] = safeCheck(ctx, checker)
+		}(i, checker)
 	}
 	wg.Wait()
 
-	report.Blockers = r.blockers(report)
-	return report
+	return Report{
+		Sections: r.sections(results),
+		Blockers: r.blockers(results),
+	}
 }
 
-func (r *Runner) blockers(report Report) []string {
-	var blockers []string
-	for i, spec := range r.sections {
-		results := report.Sections[i].Results
-
-		if spec.anyOf {
-			if !anyFound(results) && len(results) > 0 {
-				blockers = append(blockers, fmt.Sprintf("%s: at least one is required", spec.title))
+// sections groups results by category, dropping categories nobody registered.
+func (r *Runner) sections(results []Result) []Section {
+	var sections []Section
+	for _, category := range r.categories() {
+		section := Section{Category: category}
+		for i, checker := range r.checkers {
+			if checker.Category() == category {
+				section.Results = append(section.Results, results[i])
 			}
-			continue
 		}
+		sections = append(sections, section)
+	}
+	return sections
+}
 
-		for j, checker := range spec.checkers {
-			if checker.Required() && !results[j].Found {
-				blockers = append(blockers, fmt.Sprintf("%s is required but was not found", checker.Name()))
-			}
+// categories returns the known categories that have checkers, followed by any
+// category a caller invented that Categories() does not list.
+func (r *Runner) categories() []Category {
+	seen := make(map[Category]bool, len(r.checkers))
+	for _, checker := range r.checkers {
+		seen[checker.Category()] = true
+	}
+
+	var ordered []Category
+	for _, category := range Categories() {
+		if seen[category] {
+			ordered = append(ordered, category)
+			delete(seen, category)
+		}
+	}
+	for _, checker := range r.checkers {
+		if category := checker.Category(); seen[category] {
+			ordered = append(ordered, category)
+			delete(seen, category)
+		}
+	}
+	return ordered
+}
+
+func (r *Runner) blockers(results []Result) []string {
+	var blockers []string
+	for i, checker := range r.checkers {
+		if checker.Requirement() == Required && !results[i].Found {
+			blockers = append(blockers, fmt.Sprintf("%s is required but was not found", checker.Name()))
 		}
 	}
 	return blockers
 }
 
-func anyFound(results []Result) bool {
-	for _, result := range results {
-		if result.Found {
-			return true
-		}
-	}
-	return false
-}
-
-// safeCheck guarantees the engine's "never panic" contract even if a future
+// safeCheck upholds the engine's "never panic" contract even if a future
 // checker misbehaves: a panic becomes an ordinary failed Result.
 func safeCheck(ctx context.Context, checker Checker) (result Result) {
 	defer func() {
 		if r := recover(); r != nil {
-			result = Result{Name: checker.Name(), Error: fmt.Errorf("check panicked: %v", r)}
+			result = Result{Name: checker.Name(), Err: fmt.Errorf("check panicked: %v", r)}
 		}
 	}()
 	return checker.Check(ctx)

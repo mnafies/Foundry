@@ -1,16 +1,14 @@
-// Package ui renders Foundry state for humans. It is the only package allowed
-// to care about layout, symbols and colour; everything upstream deals in data.
+// Package ui renders Foundry state for humans. It is the only package that
+// cares about layout, symbols and colour; everything upstream deals in data.
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/mnafies/foundry/internal/doctor"
-	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/version"
 )
 
@@ -20,6 +18,9 @@ const (
 
 	symbolOK      = "✓"
 	symbolMissing = "✗"
+
+	labelMissing = "missing"
+	labelUnknown = "unknown"
 
 	colorReset = "\033[0m"
 	colorGreen = "\033[32m"
@@ -45,7 +46,7 @@ func (p *Printer) Doctor(report doctor.Report) {
 
 	width := nameColumn(report)
 	for _, section := range report.Sections {
-		p.heading(section.Title)
+		p.heading(string(section.Category))
 		for _, result := range section.Results {
 			p.result(result, width)
 		}
@@ -59,21 +60,19 @@ func (p *Printer) result(result doctor.Result, width int) {
 	if result.Found {
 		symbol, color = symbolOK, colorGreen
 	}
-
 	p.line("%s %-*s %s", p.paint(symbol, color), width, result.Name, p.detail(result))
 }
 
-// detail is the right-hand column: a version when known, otherwise why not.
+// detail is the right-hand column: the tool's own version banner when it gave
+// one, otherwise why it could not be reported.
 func (p *Printer) detail(result doctor.Result) string {
 	switch {
 	case result.Found && result.Version != "":
 		return result.Version
 	case result.Found:
-		return p.dim("installed")
-	case result.Error != nil && !errors.Is(result.Error, runtime.ErrNotFound):
-		return p.dim(result.Error.Error())
+		return p.dim(labelUnknown)
 	default:
-		return p.dim("not found")
+		return p.dim(labelMissing)
 	}
 }
 

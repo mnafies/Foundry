@@ -1,6 +1,10 @@
 // Package runtime is Foundry's boundary with the host machine. Everything that
-// touches PATH or spawns a process goes through the Executor interface so the
-// rest of the system stays testable and never shells out directly.
+// touches PATH or spawns a process goes through the Executor interface, so the
+// rest of the system stays deterministic and testable.
+//
+// Programs are executed directly with an argument array — never through a
+// shell — so nothing in a tool name or argument can be interpreted as shell
+// syntax.
 package runtime
 
 import (
@@ -17,18 +21,20 @@ import (
 // ErrNotFound reports that no candidate binary could be resolved.
 var ErrNotFound = errors.New("executable not found")
 
-// DefaultTimeout bounds a single version probe. A hung third-party CLI must
-// never hang Foundry.
+// DefaultTimeout bounds a single probe. A hung third-party CLI must never hang
+// Foundry.
 const DefaultTimeout = 5 * time.Second
 
 // Executor resolves and runs external programs. Foundry depends on this
-// interface, never on os/exec, so hosts can be faked in tests.
+// interface, never on os/exec directly, so hosts can be faked in tests.
 type Executor interface {
-	// LookPath resolves a binary name or absolute path to an executable path.
+	// LookPath resolves a binary name, or an absolute path, to an executable.
+	// It returns ErrNotFound when the tool is absent.
 	LookPath(name string) (string, error)
 
 	// Output runs the program and returns its combined stdout/stderr, trimmed.
 	// Many CLIs print their version banner to stderr, so both are captured.
+	// A non-zero exit is returned as an error alongside whatever was printed.
 	Output(ctx context.Context, name string, args ...string) (string, error)
 }
 
@@ -40,8 +46,12 @@ type systemExecutor struct {
 }
 
 func (s systemExecutor) LookPath(name string) (string, error) {
+	if name == "" {
+		return "", ErrNotFound
+	}
+
 	// An explicit path (e.g. ~/.claude/local/claude) bypasses PATH resolution
-	// but must still be an executable file.
+	// but must still name an executable file.
 	if strings.ContainsRune(name, os.PathSeparator) {
 		info, err := os.Stat(name)
 		if err != nil || info.IsDir() || info.Mode().Perm()&0o111 == 0 {
@@ -58,15 +68,15 @@ func (s systemExecutor) LookPath(name string) (string, error) {
 }
 
 func (s systemExecutor) Output(ctx context.Context, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	timeout := s.timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	text := strings.TrimSpace(string(out))
-	if err != nil {
-		return text, err
-	}
-	return text, nil
+	return strings.TrimSpace(string(out)), err
 }
 
 // Detection is the outcome of probing the host for a single tool.
@@ -82,8 +92,8 @@ type Detection struct {
 // provider checkers both funnel through here.
 //
 // A tool that is present but refuses to report a version is still Found, with
-// an empty Version. Detect never panics and never returns a nil-safe surprise:
-// a missing binary is an ordinary Detection with Err set to ErrNotFound.
+// an empty Version. A missing tool is an ordinary Detection with Err set to
+// ErrNotFound — never a panic, never a fatal error.
 func Detect(ctx context.Context, e Executor, candidates []string, versionArgs []string) Detection {
 	name, path, err := Resolve(e, candidates...)
 	if err != nil {
@@ -95,24 +105,22 @@ func Detect(ctx context.Context, e Executor, candidates []string, versionArgs []
 		return detection
 	}
 
-	out, err := e.Output(ctx, name, versionArgs...)
-	if err != nil && out == "" {
-		// Present but unreadable: keep it green, leave the version blank.
-		return detection
-	}
-	detection.Version = version.Extract(out)
+	// A non-zero exit is tolerated: some tools print their banner and exit 1.
+	// Only genuinely empty output leaves the version unknown.
+	out, _ := e.Output(ctx, name, versionArgs...)
+	detection.Version = version.Normalize(out)
 	return detection
 }
 
-// Resolve returns the first candidate that exists on the host, along with the
-// resolved executable path. Candidates may be bare names or absolute paths.
+// Resolve returns the first candidate installed on the host, with its resolved
+// executable path. Candidates may be bare names or absolute paths.
 func Resolve(e Executor, candidates ...string) (name, path string, err error) {
 	for _, candidate := range candidates {
 		if candidate == "" {
 			continue
 		}
-		if path, err := e.LookPath(candidate); err == nil {
-			return candidate, path, nil
+		if resolved, err := e.LookPath(candidate); err == nil {
+			return candidate, resolved, nil
 		}
 	}
 	return "", "", ErrNotFound
