@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# Run {{.Project.Name}} locally.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+if [ -f .env ]; then
+	# Export the local environment without evaluating arbitrary shell.
+	set -a
+	. ./.env
+	set +a
+fi
+
+exec go run ./cmd/api

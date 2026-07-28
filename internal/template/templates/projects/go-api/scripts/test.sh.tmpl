@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+# Run every quality gate for {{.Project.Name}}.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+echo "==> gofmt"
+unformatted="$(gofmt -l .)"
+if [ -n "$unformatted" ]; then
+	echo "unformatted files:"
+	echo "$unformatted"
+	exit 1
+fi
+
+echo "==> go test"
+go test ./...
+
+echo "==> go vet"
+go vet ./...
+
+echo "All checks passed."

@@ -142,6 +142,8 @@ func columnFor(n int, label func(i int) string) int {
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
+func repeat(value string, count int) string { return strings.Repeat(value, count) }
+
 func join(values []string, sep string) string { return strings.Join(values, sep) }
 
 func supportsColor(out io.Writer) bool {

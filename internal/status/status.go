@@ -10,6 +10,7 @@ import (
 
 	"github.com/mnafies/foundry/internal/doctor"
 	"github.com/mnafies/foundry/internal/exec"
+	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/state"
 )
@@ -27,11 +28,27 @@ type Status struct {
 	Goal         string          `json:"goal"`
 	Tasks        state.Progress  `json:"tasks"`
 	Runtime      []runtime.Check `json:"runtime"`
+	Organization Organization    `json:"organization"`
 	Providers    []Tool          `json:"providers"`
 	Orchestrator Tool            `json:"orchestrator"`
 	LastRun      LastRun         `json:"last_run"`
 	Ready        bool            `json:"ready"`
 	Issues       []string        `json:"issues,omitempty"`
+}
+
+// Organization summarises the project's AI organization.
+//
+// It is an optional runtime extension: a project without one is reported as
+// uninitialized, which is a state, not a fault. A corrupt one is a fault, and
+// says so.
+type Organization struct {
+	Initialized  bool   `json:"initialized"`
+	Healthy      bool   `json:"healthy"`
+	Name         string `json:"name,omitempty"`
+	Agents       int    `json:"active_agents"`
+	Departments  int    `json:"departments"`
+	ReviewPolicy string `json:"review_policy,omitempty"`
+	Detail       string `json:"detail,omitempty"`
 }
 
 // Project identifies the project and its position.
@@ -60,6 +77,10 @@ type Options struct {
 
 	// Exec backs the default checkers.
 	Exec exec.Executor
+
+	// Organization supplies the organization summary. Nil inspects the
+	// project's own organization directory.
+	Organization *Organization
 }
 
 func (o Options) resolved() Options {
@@ -85,6 +106,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 
 	status := Status{
 		Runtime:      validation.Checks,
+		Organization: describeOrganization(ctx, rt, opts),
 		Providers:    detect(ctx, opts.Providers),
 		Orchestrator: first(detect(ctx, []doctor.Checker{opts.Orchestrator})),
 	}
@@ -106,8 +128,55 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 	}
 
 	status.Issues = issues(rt, validation, status.Providers)
+	status.Issues = append(status.Issues, organizationIssues(status.Organization)...)
 	status.Ready = len(status.Issues) == 0
 	return status
+}
+
+// describeOrganization summarises the project's AI organization for status.
+func describeOrganization(ctx context.Context, rt *runtime.Runtime, opts Options) Organization {
+	if opts.Organization != nil {
+		return *opts.Organization
+	}
+	if rt == nil {
+		return Organization{}
+	}
+
+	service := organization.NewService(rt.Layout.Root, organization.Options{Exec: opts.Exec})
+	initialized, err := service.Initialized()
+	if err != nil {
+		return Organization{Detail: err.Error()}
+	}
+	if !initialized {
+		return Organization{Detail: "run: foundry org init"}
+	}
+
+	snapshot, err := service.Load()
+	if err != nil {
+		// An organization that exists but cannot be read is a fault worth
+		// reporting, not a missing feature.
+		return Organization{Initialized: true, Detail: err.Error()}
+	}
+	report := service.Validate(ctx)
+	summary := Organization{
+		Initialized:  true,
+		Healthy:      report.Valid(),
+		Name:         snapshot.Organization.Organization.Name,
+		Agents:       len(snapshot.ActiveAgents()),
+		Departments:  len(snapshot.Departments.Departments),
+		ReviewPolicy: reviewPolicy(snapshot.Organization.Policies.RequireReview),
+	}
+	if !report.Valid() {
+		summary.Detail = report.FirstFailure()
+	}
+	return summary
+}
+
+func reviewPolicy(required bool) string {
+	if required {
+		return "required"
+	}
+	return "optional"
 }
 
 // issues lists everything standing between this machine and useful work.
@@ -128,6 +197,19 @@ func issues(rt *runtime.Runtime, validation runtime.ValidationReport, providers 
 		issues = append(issues, "no AI provider available (install Claude Code, Codex or Gemini)")
 	}
 	return issues
+}
+
+// organizationIssues reports an organization that exists but is broken. An
+// absent organization is never an issue: it is an optional extension.
+func organizationIssues(summary Organization) []string {
+	if summary.Initialized && !summary.Healthy {
+		detail := summary.Detail
+		if detail == "" {
+			detail = "organization is invalid"
+		}
+		return []string{"organization: " + detail}
+	}
+	return nil
 }
 
 func detect(ctx context.Context, checkers []doctor.Checker) []Tool {

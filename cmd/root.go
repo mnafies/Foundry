@@ -37,10 +37,12 @@ them to work building software autonomously.`,
 
 	root.SetVersionTemplate(version.Name + " {{.Version}}\n")
 	root.AddCommand(
+		newInitCommand(),
 		newDoctorCommand(),
 		newVersionCommand(),
 		newRuntimeCommand(),
 		newMemoryCommand(),
+		newOrgCommand(),
 		newStatusCommand(),
 		newResumeCommand(),
 	)

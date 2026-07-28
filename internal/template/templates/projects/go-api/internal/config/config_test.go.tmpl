@@ -1,0 +1,94 @@
+package config
+
+import (
+	"errors"
+	"testing"
+)
+
+// env builds a LookupFunc over a map, so no test touches the real environment.
+func env(values map[string]string) LookupFunc {
+	return func(key string) (string, bool) {
+		value, ok := values[key]
+		return value, ok
+	}
+}
+
+func TestLoadAppliesDefaults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.AppEnv != DefaultAppEnv {
+		t.Errorf("AppEnv = %q, want %q", cfg.AppEnv, DefaultAppEnv)
+	}
+	if cfg.Port != DefaultPort {
+		t.Errorf("Port = %d, want %d", cfg.Port, DefaultPort)
+	}
+	if cfg.LogLevel != DefaultLogLevel {
+		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, DefaultLogLevel)
+	}
+	if got, want := cfg.Address(), ":{{.Deployment.InternalPort}}"; got != want {
+		t.Errorf("Address() = %q, want %q", got, want)
+	}
+}
+
+func TestLoadReadsTheEnvironment(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"APP_ENV":   "production",
+		"PORT":      "9090",
+		"LOG_LEVEL": "DEBUG",
+	}))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if !cfg.Production() {
+		t.Error("Production() = false for APP_ENV=production")
+	}
+	if cfg.Port != 9090 {
+		t.Errorf("Port = %d, want 9090", cfg.Port)
+	}
+	if cfg.LogLevel != "debug" {
+		t.Errorf("LogLevel = %q, want it normalised to debug", cfg.LogLevel)
+	}
+}
+
+func TestLoadRejectsInvalidPorts(t *testing.T) {
+	for _, port := range []string{"not-a-number", "-1", "65536", "8080.5"} {
+		t.Run(port, func(t *testing.T) {
+			_, err := Load(env(map[string]string{"PORT": port}))
+
+			if !errors.Is(err, ErrInvalidConfig) {
+				t.Errorf("Load(PORT=%q) error = %v, want ErrInvalidConfig", port, err)
+			}
+		})
+	}
+}
+
+// Port 0 asks the OS for a free port, which is how tests bind safely.
+func TestLoadAcceptsEphemeralPort(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"PORT": "0"}))
+	if err != nil {
+		t.Fatalf("Load(PORT=0) error = %v", err)
+	}
+	if cfg.Port != 0 {
+		t.Errorf("Port = %d, want 0", cfg.Port)
+	}
+}
+
+func TestLoadRejectsUnknownLogLevel(t *testing.T) {
+	if _, err := Load(env(map[string]string{"LOG_LEVEL": "chatty"})); !errors.Is(err, ErrInvalidConfig) {
+		t.Errorf("Load() error = %v, want ErrInvalidConfig", err)
+	}
+}
+
+func TestEmptyValuesFallBackToDefaults(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"APP_ENV": "  ", "PORT": "", "LOG_LEVEL": ""}))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.AppEnv != DefaultAppEnv || cfg.Port != DefaultPort || cfg.LogLevel != DefaultLogLevel {
+		t.Errorf("config = %+v, want the defaults", cfg)
+	}
+}

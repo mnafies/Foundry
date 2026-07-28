@@ -1,0 +1,57 @@
+# {{.Project.Name}}
+
+{{.Project.Description}}
+
+## Getting started
+{{if eq .Stack.Type "go-api"}}
+```sh
+cp .env.example .env
+make run
+```
+
+The API listens on port {{.Deployment.InternalPort}} by default and answers:
+
+```sh
+curl http://localhost:{{.Deployment.InternalPort}}/health
+```
+
+```json
+{"status":"ok","service":"{{.Project.Slug}}","version":"dev"}
+```
+{{else}}
+This project has no application code yet. Start by writing down what it should
+do in `PRODUCT.md`, then add the first component under `docs/`.
+{{end}}
+## Commands
+{{if eq .Stack.Type "go-api"}}
+| Command | Purpose |
+| --- | --- |
+| `make run` | run the API locally |
+| `make test` | run the test suite |
+| `make check` | formatting, tests and vet — the full gate |
+| `make build` | build the binary into `bin/` |{{if eq .Deployment.Type "docker-compose"}}
+| `make docker-up` | start the stack with Docker Compose |
+| `make docker-down` | stop the stack |{{end}}
+{{else}}
+This project ships no build tooling yet.
+{{end}}
+## Foundry
+
+This project is operated by [Foundry](https://github.com/mnafies/foundry). Its
+durable state, rules and memory live in `.foundry/`.
+
+```sh
+foundry status                    # where the project stands
+foundry runtime validate          # check the runtime is intact
+foundry resume --format markdown  # brief an AI session on this project
+foundry memory list               # decisions, facts and lessons so far
+```
+
+## Documentation
+
+- [PRODUCT.md](PRODUCT.md) — what this is and who it is for
+- [ROADMAP.md](ROADMAP.md) — what happens next
+- [SECURITY.md](SECURITY.md) — reporting and handling of security issues
+- [AGENTS.md](AGENTS.md) — how AI engineers work in this repository
+- [docs/architecture.md](docs/architecture.md) — how it is put together
+- [docs/development.md](docs/development.md) — how to work on it

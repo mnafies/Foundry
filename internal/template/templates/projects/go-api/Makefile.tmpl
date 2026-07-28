@@ -1,0 +1,51 @@
+# {{.Project.Name}} — {{.Project.Description}}
+
+BINARY := {{.Project.Slug}}
+BIN_DIR := bin
+GO ?= go
+
+.DEFAULT_GOAL := help
+
+.PHONY: help run build test vet fmt fmt-check check clean{{if eq .Deployment.Type "docker-compose"}} docker-build docker-up docker-down{{end}}
+
+help: ## Show the available targets
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+run: ## Run the API locally
+	$(GO) run ./cmd/api
+
+build: ## Build the binary into bin/
+	mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 $(GO) build -o $(BIN_DIR)/$(BINARY) ./cmd/api
+
+test: ## Run the test suite
+	$(GO) test ./...
+
+vet: ## Run static analysis
+	$(GO) vet ./...
+
+fmt: ## Format the code
+	$(GO) fmt ./...
+
+fmt-check: ## Fail if any file is unformatted
+	@unformatted=$$(gofmt -l .); \
+	if [ -n "$$unformatted" ]; then \
+		echo "unformatted files:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+
+check: fmt-check test vet ## Run every quality gate
+
+clean: ## Remove build artifacts
+	rm -rf $(BIN_DIR)
+{{if eq .Deployment.Type "docker-compose"}}
+docker-build: ## Build the container image
+	docker compose build
+
+docker-up: ## Start the stack
+	docker compose up -d
+
+docker-down: ## Stop the stack
+	docker compose down
+{{end}}

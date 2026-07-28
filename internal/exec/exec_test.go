@@ -8,7 +8,17 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// fakeExecutor stands in for an executor Foundry does not own, such as the
+// fakes injected by tests in other packages.
+type fakeExecutor struct{}
+
+func (fakeExecutor) LookPath(string) (string, error) { return "", ErrNotFound }
+func (fakeExecutor) Output(context.Context, string, ...string) (string, error) {
+	return "", nil
+}
 
 // writeScript creates an executable POSIX shell script in dir and returns its
 // path. Scripts are used rather than compiled binaries so the tests stay fast;
@@ -146,12 +156,144 @@ func TestDetectPrefersFirstAvailableCandidate(t *testing.T) {
 func TestOutputHonoursContextCancellation(t *testing.T) {
 	dir := t.TempDir()
 	writeScript(t, dir, "sleepy-tool", "sleep 30\n")
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	if _, err := System().Output(ctx, "sleepy-tool"); err == nil {
 		t.Error("Output() error = nil, want a cancellation error")
+	}
+}
+
+// The executor's default budget suits version probes. Work that compiles
+// anything must be able to ask for more, or a cold build cache kills it.
+func TestWithTimeoutRaisesTheBudget(t *testing.T) {
+	dir := t.TempDir()
+	writeScript(t, dir, "slow-tool", "sleep 2\necho done\n")
+	// The scripts call sleep, so the system paths must remain reachable.
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	quick := WithTimeout(System(), 200*time.Millisecond)
+	if _, err := quick.Output(context.Background(), "slow-tool"); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("a 200ms budget did not stop a 2s command: %v", err)
+	}
+
+	patient := WithTimeout(System(), 30*time.Second)
+	out, err := patient.Output(context.Background(), "slow-tool")
+	if err != nil {
+		t.Fatalf("a 30s budget failed a 2s command: %v", err)
+	}
+	if out != "done" {
+		t.Errorf("output = %q, want %q", out, "done")
+	}
+}
+
+// An executor that manages no timeouts of its own — the fakes tests inject —
+// must be returned unchanged, so raising a budget never alters test behaviour.
+func TestWithTimeoutLeavesForeignExecutorsAlone(t *testing.T) {
+	fake := fakeExecutor{}
+
+	if got := WithTimeout(fake, time.Minute); got != Executor(fake) {
+		t.Error("WithTimeout replaced an executor it does not own")
+	}
+}
+
+func TestTimeoutErrorCarriesDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	writeScript(t, dir, "chatty-tool", "echo first line\necho second line\nsleep 5\n")
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	// The budget is comfortably longer than the two echoes take, so the output
+	// is certainly drained before the deadline kills the sleep. A shorter
+	// budget would race the process's own startup and make the assertion about
+	// retained output flaky rather than meaningful.
+	out, err := WithTimeout(System(), 1500*time.Millisecond).
+		Output(context.Background(), "chatty-tool", "--flag", "value")
+
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) {
+		t.Fatalf("error = %v (%T), want a *CommandError", err, err)
+	}
+	if !commandErr.TimedOut || commandErr.Canceled {
+		t.Errorf("error = %+v, want TimedOut", commandErr)
+	}
+	if !errors.Is(err, ErrTimeout) {
+		t.Error("the error does not match ErrTimeout")
+	}
+	// The command is named, so a failure says what ran.
+	if !strings.Contains(commandErr.Command, "chatty-tool --flag value") {
+		t.Errorf("Command = %q", commandErr.Command)
+	}
+	if commandErr.Timeout != 1500*time.Millisecond {
+		t.Errorf("Timeout = %v", commandErr.Timeout)
+	}
+	// Whatever the command managed to print is preserved.
+	if !strings.Contains(commandErr.Output, "first line") || !strings.Contains(out, "first line") {
+		t.Errorf("output was lost: %q / %q", commandErr.Output, out)
+	}
+	// A killed process never exited.
+	if commandErr.ExitCode != -1 {
+		t.Errorf("ExitCode = %d, want -1 for a killed process", commandErr.ExitCode)
+	}
+	if !strings.Contains(commandErr.Error(), "timed out") {
+		t.Errorf("Error() = %q", commandErr.Error())
+	}
+}
+
+// A command that ran and failed must stay distinguishable from one that was
+// killed: the first means fix the code, the second means give it more time.
+func TestExitFailureIsNotATimeout(t *testing.T) {
+	dir := t.TempDir()
+	writeScript(t, dir, "failing-tool", "echo boom >&2\nexit 3\n")
+	t.Setenv("PATH", dir)
+
+	_, err := System().Output(context.Background(), "failing-tool")
+
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) {
+		t.Fatalf("error = %v, want a *CommandError", err)
+	}
+	if errors.Is(err, ErrTimeout) {
+		t.Error("a failing command was reported as a timeout")
+	}
+	if commandErr.ExitCode != 3 {
+		t.Errorf("ExitCode = %d, want 3", commandErr.ExitCode)
+	}
+	if !strings.Contains(commandErr.Output, "boom") {
+		t.Errorf("stderr was not captured: %q", commandErr.Output)
+	}
+}
+
+func TestCancellationIsReportedAsCancellation(t *testing.T) {
+	dir := t.TempDir()
+	writeScript(t, dir, "sleepy-tool", "sleep 30\n")
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := System().Output(ctx, "sleepy-tool")
+
+	if !errors.Is(err, ErrCanceled) {
+		t.Errorf("error = %v, want ErrCanceled", err)
+	}
+	if errors.Is(err, ErrTimeout) {
+		t.Error("a cancelled command was reported as a timeout")
+	}
+}
+
+// Each command derives its own deadline, so a sequence of slow-but-legal
+// commands does not share one expiring budget.
+func TestEachCommandGetsAFreshDeadline(t *testing.T) {
+	dir := t.TempDir()
+	writeScript(t, dir, "tick", "sleep 0.4\necho tick\n")
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	e := WithTimeout(System(), time.Second)
+	for i := 0; i < 3; i++ {
+		if _, err := e.Output(context.Background(), "tick"); err != nil {
+			t.Fatalf("command %d failed: %v", i+1, err)
+		}
 	}
 }

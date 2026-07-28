@@ -1,0 +1,48 @@
+# ADR 0001: Initial architecture
+
+## Status
+
+Accepted — {{.Project.CreatedAt.Format "2006-01-02"}}
+
+## Context
+
+{{.Project.Name}} needs a starting shape: somewhere to put entry points,
+configuration, infrastructure and features, chosen before the first feature
+rather than after five of them.
+{{if eq .Stack.Type "go-api"}}
+The initial capability is an HTTP service. The temptation at this point is to
+add a web framework, a database and a queue before knowing what the product
+does. Every one of those is a dependency the project must carry and a decision
+that is expensive to reverse.
+{{else}}
+The project starts without application code, so the initial decision is about
+documentation and process rather than packages.
+{{end}}
+## Decision
+{{if eq .Stack.Type "go-api"}}
+A Go service using only the standard library, layered as:
+
+- `cmd/api` — process entry point
+- `internal/app` — composition root
+- `internal/config` — typed environment configuration
+- `internal/server` — HTTP infrastructure
+- `internal/health` — the first feature package
+
+`GET /health` is the deployment contract.{{if eq .Deployment.Type "docker-compose"}} The project ships a multi-stage
+Dockerfile and a Compose file so it runs the same way locally and in a
+container.{{end}}
+
+No database, cache, queue or authentication until a real requirement demands
+one.
+{{else}}
+Start with product documentation, an architecture record and Foundry project
+state. Add code structure when the first capability is chosen, and record that
+choice as ADR 0002.
+{{end}}
+## Consequences
+
+- The project is understandable in one sitting and has almost no supply chain.
+- Adding a dependency is a visible, deliberate act with a decision record.
+- Some conveniences a framework would provide must be written by hand.
+- The structure is conventional, so a new contributor — human or AI — can
+  predict where code belongs.

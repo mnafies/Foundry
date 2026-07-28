@@ -19,6 +19,88 @@ go build -o foundry .
 
 ## Commands
 
+### Create a project
+
+```sh
+foundry init SecureLens
+foundry init SecureLens --module github.com/mnafies/securelens --description "Unified security scanner aggregation platform"
+foundry init SecureLens --dry-run          # plan it, write nothing
+foundry init SecureLens --deployment none  # no Dockerfile or Compose file
+foundry init Notes --stack blank --deployment none
+```
+
+Generates a complete project: application code, tests, documentation, AI
+operating rules, development tooling, a Git repository on `main`, and a Foundry
+runtime — then proves it works. The project is assembled in a staging directory
+and only moved into place once it builds, vets clean, passes its own tests and
+validates its runtime. A failed generation leaves nothing behind.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--directory` | `./<project-name>` | where to create the project |
+| `--module` | `example.com/<slug>` | Go module path |
+| `--description` | a generic line | one-line product description |
+| `--stack` | `go-api` | `go-api` or `blank` |
+| `--deployment` | `docker-compose` | `docker-compose` or `none` |
+| `--provider` | `auto` | `auto`, `claude`, `codex`, `gemini` or `none` |
+| `--orchestrator` | `orch` | `orch` or `none` |
+| `--non-interactive` | off | fail rather than ask anything |
+| `--dry-run` | off | plan the generation without writing |
+| `--force` | off | generate into a non-empty directory, backing up replaced files |
+| `--no-git` | off | reserved for a future release; currently refused |
+| `--json` | off | emit JSON instead of human-readable output |
+
+`--force` never deletes anything: it replaces only Foundry-generated files, and
+copies every file it replaces to `.foundry/backups/generator/<timestamp>/`.
+Files Foundry did not generate are left untouched.
+
+The `blank` stack generates documentation, `.foundry/` state and AI rules with
+no application code — it requires `--deployment none`.
+
+See [docs/architecture/project-generator.md](docs/architecture/project-generator.md).
+
+### Manage the AI organization
+
+```sh
+foundry org init                              # found the organization
+foundry org hire backend --provider codex     # hire an AI engineer
+foundry org hire reviewer --provider claude
+foundry org list                              # who works here
+foundry org show backend-engineer             # one engineer in full
+foundry org update backend-engineer --reports-to <agent>
+foundry org chart                             # the reporting hierarchy
+foundry org fire backend-engineer --reason "scope changed"
+foundry org validate                          # check it is consistent
+```
+
+Every project can employ an AI engineering organization: eight departments, a
+catalog of thirteen roles, and one file per hired agent under
+`.foundry/organization/`. It is an optional extension — a project without one
+works exactly as before.
+
+**Providers.** `auto` (the default) prefers the role's recommendation, falls
+back to any installed AI provider, and — when none is installed — records the
+recommendation and hires the agent `inactive` with an explanation. An explicit
+`--provider` that is not installed is refused unless you pass
+`--allow-unavailable`. The agent file always stores a concrete provider, so a
+project behaves the same on a teammate's machine.
+
+**Reporting.** A manager must exist, be active, hold a role that manages agents,
+and be permitted by the report's role. Self-reporting and cycles are refused on
+write and detected on read.
+
+**Lifecycle.** `active`, `inactive`, `suspended`, `terminated`. `fire`
+transitions an agent to terminated and **keeps its file** — history is part of
+an organization's value. A manager with active reports cannot be fired until
+they are reassigned with `--reassign-to`.
+
+**Generated projects** get an organization by default; `foundry init
+--no-organization` skips it, and `foundry org init` can be run later.
+
+All org commands support `--json`.
+
+See [docs/architecture/ai-organization.md](docs/architecture/ai-organization.md).
+
 ### Inspect the machine
 
 ```bash
@@ -129,9 +211,18 @@ clone should carry the project's identity with it.
 ## Documentation
 
 - [Runtime architecture](docs/architecture/runtime.md)
+- [Project generator](docs/architecture/project-generator.md)
+- [AI organization](docs/architecture/ai-organization.md)
 - [ADR 0001: Project-local runtime](docs/adr/0001-project-local-runtime.md)
 - [ADR 0002: YAML state store](docs/adr/0002-yaml-state-store.md)
 - [ADR 0003: Human-editable constitution](docs/adr/0003-human-editable-constitution.md)
+- [ADR 0004: Embedded project templates](docs/adr/0004-embedded-project-templates.md)
+- [ADR 0005: Staged project generation](docs/adr/0005-staged-project-generation.md)
+- [ADR 0006: Generated project runtime](docs/adr/0006-generated-project-runtime.md)
+- [ADR 0007: Self-contained container health check](docs/adr/0007-self-contained-container-health-check.md)
+- [ADR 0008: Project-local AI organization](docs/adr/0008-project-local-ai-organization.md)
+- [ADR 0009: Role catalog and agent files](docs/adr/0009-role-catalog-and-agent-files.md)
+- [ADR 0010: Non-destructive agent termination](docs/adr/0010-non-destructive-agent-termination.md)
 
 ## Development
 

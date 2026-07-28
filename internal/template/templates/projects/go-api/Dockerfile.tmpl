@@ -1,0 +1,46 @@
+# {{.Project.Name}} — production image.
+# Build: docker build -t {{.Project.Slug}} .
+
+FROM golang:{{.Stack.LanguageVersion}}-alpine AS build
+
+WORKDIR /src
+
+# Module files first: dependency resolution is cached until they change.
+COPY go.mod ./
+RUN go mod download
+
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=linux go build \
+	-trimpath \
+	-ldflags="-s -w" \
+	-o /out/{{.Project.Slug}} \
+	./cmd/api
+
+FROM alpine:3.20 AS runtime
+
+# ca-certificates only. The health check is the service binary itself, so no
+# external HTTP client is installed here: a health check that depends on a
+# package someone may drop is a health check that will eventually lie.
+RUN apk add --no-cache ca-certificates \
+	&& adduser -D -u 10001 -h /nonexistent -s /sbin/nologin app
+
+# The runtime image carries the binary and nothing else — no source, no
+# toolchain, no build cache.
+COPY --from=build /out/{{.Project.Slug}} /usr/local/bin/{{.Project.Slug}}
+
+USER app
+WORKDIR /
+
+ENV APP_ENV=production \
+	PORT={{.Deployment.InternalPort}} \
+	LOG_LEVEL=info
+
+EXPOSE {{.Deployment.InternalPort}}
+
+# Exec form: no shell is involved, and the binary probes the port it was
+# configured with rather than a hardcoded one.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+	CMD ["/usr/local/bin/{{.Project.Slug}}", "healthcheck"]
+
+ENTRYPOINT ["/usr/local/bin/{{.Project.Slug}}"]

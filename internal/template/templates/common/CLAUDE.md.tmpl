@@ -1,0 +1,91 @@
+# {{.Project.Name}} — Claude Code Guide
+
+## Identity
+
+{{.Project.Name}} — {{.Project.Description}}
+{{if .Project.Module}}
+Module: `{{.Project.Module}}`
+{{end}}
+Operated by Foundry. Durable project state lives in `.foundry/`.
+
+## Read this first, in order
+
+1. `.foundry/constitution.md` — the rules you work under. They are binding.
+2. `.foundry/context/current.md` — what is happening right now.
+3. `PRODUCT.md` — what this project is for.
+4. `docs/architecture.md` — how it is put together.
+
+Before starting a session, brief yourself with:
+
+```sh
+foundry resume --format markdown
+```
+
+That single command carries the project state, recent commits, decisions,
+facts, lessons and operating rules.
+
+## Architecture summary
+{{if eq .Stack.Type "go-api"}}
+- `cmd/api` — process entry point only: signals, wiring, exit codes.
+- `internal/app` — composition: configuration, logger, routes, server.
+- `internal/config` — typed configuration from the environment, with defaults.
+- `internal/server` — HTTP infrastructure: timeouts, graceful shutdown.
+- `internal/health` — the health endpoint.
+
+Feature packages live beside `health` under `internal/`, one responsibility
+each. Business logic never lives in `cmd/`.
+{{else}}
+This project has no application code yet. Establish structure deliberately and
+record it in `docs/architecture.md` as it emerges.
+{{end}}
+## Commands
+{{if eq .Stack.Type "go-api"}}
+```sh
+make run     # run the API locally
+make test    # go test ./...
+make check   # formatting, tests and vet — run before claiming completion
+make build   # build the binary
+```
+{{else}}
+No build tooling is generated yet. Add it with the first code that needs it.
+{{end}}
+## Engineering rules
+
+- Understand the existing structure before changing it.
+- Keep the change as small as the problem allows.
+- Business logic stays out of entry points and handlers.
+- No global mutable state.
+- Comments explain intent, not mechanics.
+- Preserve backward compatibility unless a break is agreed explicitly.
+
+## Test requirements
+
+- Every behavioural change carries a test that fails without it.
+- Tests must not depend on the network, wall-clock time, a fixed port, or
+  tools the machine may not have.
+- `make check` must pass before work is reported as done.
+
+## Git safety
+
+- Work on a branch; never rewrite shared history.
+- Never force-push, reset or clean someone else's work.
+- Commit messages explain why, not just what.
+- Never commit secrets or `.env`.
+
+## Relationship to the constitution
+
+`.foundry/constitution.md` is the authority. This file is the practical guide
+for working in this repository. If the two ever disagree, the constitution
+wins — and you should fix this file.
+
+## Reporting
+
+Record what you decide and learn:
+
+```sh
+foundry memory add decision --title "..." --content "..."
+foundry memory add lesson   --title "..." --content "..."
+```
+
+Do not claim completion when validation fails. Report what passed, what failed
+and what you did not do.

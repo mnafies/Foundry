@@ -1,0 +1,27 @@
+// Command api runs the {{.Project.Name}} HTTP service.
+//
+// With no arguments it starts the server. With "healthcheck" it probes a
+// running instance and exits — which is how the container health check works
+// without an external HTTP client or shell in the runtime image.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"{{.Project.Module}}/internal/app"
+)
+
+func main() {
+	// The entry point owns signals and exit codes; everything else is app's.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := app.Execute(ctx, os.Args[1:], os.Stdout, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "{{.Project.Slug}}: %v\n", err)
+		os.Exit(1)
+	}
+}

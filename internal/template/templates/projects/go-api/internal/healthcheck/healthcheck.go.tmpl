@@ -1,0 +1,105 @@
+// Package healthcheck probes a running {{.Project.Name}} instance from inside
+// its own container.
+//
+// It exists so the runtime image needs no external HTTP client or shell: the
+// service binary checks itself. A minimal image is the whole point of a
+// minimal image, and a health check that depends on a package someone may
+// remove is a health check that will eventually lie.
+package healthcheck
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"{{.Project.Module}}/internal/config"
+)
+
+// Errors reported by the probe.
+var (
+	// ErrUnhealthy reports a service that could not be reached, or that
+	// answered with something other than health.
+	ErrUnhealthy = errors.New("service is not healthy")
+
+	// ErrNotProbeable reports a configuration that cannot be probed, such as
+	// an ephemeral port chosen by the operating system.
+	ErrNotProbeable = errors.New("service cannot be probed")
+)
+
+const (
+	// Host is fixed to the loopback address: this check runs beside the server,
+	// inside the same container. It deliberately accepts no arbitrary address,
+	// so the health check can never be aimed at another host.
+	Host = "127.0.0.1"
+
+	// Path is the endpoint probed.
+	Path = "/health"
+
+	// Timeout bounds the whole probe. It is deliberately shorter than the
+	// container health check's own timeout, so a hung server is reported as
+	// unhealthy rather than as a killed health check.
+	Timeout = 2 * time.Second
+
+	// MaxBodyBytes bounds how much of the response is read while draining it.
+	MaxBodyBytes = 32 << 10
+)
+
+// Run probes the local server using the process's own configuration, so the
+// check always targets the port the service was told to listen on.
+func Run(ctx context.Context, lookup config.LookupFunc) error {
+	cfg, err := config.Load(lookup)
+	if err != nil {
+		return fmt.Errorf("configuration: %w", err)
+	}
+
+	target, err := URL(cfg.Port)
+	if err != nil {
+		return err
+	}
+	return Check(ctx, &http.Client{Timeout: Timeout}, target)
+}
+
+// URL builds the health endpoint for a port.
+//
+// Port 0 asks the operating system for a free port, so the address is not
+// knowable from configuration alone; that is a configuration a container
+// health check cannot support.
+func URL(port int) (string, error) {
+	if port <= 0 {
+		return "", fmt.Errorf("%w: PORT is %d, so the listening address is not knowable", ErrNotProbeable, port)
+	}
+	return "http://" + net.JoinHostPort(Host, strconv.Itoa(port)) + Path, nil
+}
+
+// Check performs the probe. It returns nil only when the endpoint answers
+// HTTP 200.
+func Check(ctx context.Context, client *http.Client, url string) error {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("building the health request: %w", err)
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		// The error carries the address and the cause, and nothing else: a
+		// health check must never print configuration or credentials.
+		return fmt.Errorf("%w: %s is unreachable: %w", ErrUnhealthy, url, err)
+	}
+	// The body is always closed, and drained first so the connection can be
+	// reused rather than abandoned mid-response.
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, MaxBodyBytes))
+
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: %s returned HTTP %d", ErrUnhealthy, url, response.StatusCode)
+	}
+	return nil
+}

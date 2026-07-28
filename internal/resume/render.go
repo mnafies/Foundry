@@ -77,6 +77,9 @@ func renderTerminal(b Briefing) string {
 	bullets(&out, "Lessons", titles(b.Lessons))
 	bullets(&out, "Operational Rules", b.Rules)
 
+	section(&out, "AI Organization")
+	out.WriteString(organizationLines(b.Organization))
+
 	section(&out, contextSection)
 	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
 
@@ -129,6 +132,9 @@ func renderMarkdown(b Briefing) string {
 	markdownItems(&out, "Known Facts", b.Facts)
 	markdownItems(&out, "Lessons", b.Lessons)
 
+	out.WriteString("\n## AI Organization\n\n")
+	out.WriteString(organizationMarkdown(b.Organization))
+
 	out.WriteString("\n## Operational Rules\n\n")
 	for _, operatingRule := range b.Rules {
 		fmt.Fprintf(&out, "- %s\n", operatingRule)
@@ -147,6 +153,78 @@ func renderMarkdown(b Briefing) string {
 	fmt.Fprintf(&out, "%s\n", b.NextStep)
 
 	return out.String()
+}
+
+// organizationLines renders the organization for the terminal briefing.
+func organizationLines(org Organization) string {
+	var out strings.Builder
+
+	switch {
+	case !org.Initialized:
+		return "Not initialized. Run \"foundry org init\".\n"
+	case org.Detail != "":
+		// A briefing must not describe a team it could not read.
+		fmt.Fprintf(&out, "%s\n", org.Detail)
+		return out.String()
+	}
+
+	fmt.Fprintf(&out, "Organization: %s\n", org.Name)
+	fmt.Fprintf(&out, "Active agents: %d\n", org.ActiveAgents)
+	fmt.Fprintf(&out, "Review required: %s\n", yesNo(org.ReviewRequired))
+
+	if len(org.Team) == 0 {
+		out.WriteString("No engineers hired yet.\n")
+		return out.String()
+	}
+
+	out.WriteString("Team:\n")
+	for _, member := range org.Team {
+		fmt.Fprintf(&out, "- %s — %s (%s)%s\n", member.Name, member.Provider, member.Role, reportsTo(member))
+	}
+	return out.String()
+}
+
+// organizationMarkdown renders the organization for the Markdown briefing.
+func organizationMarkdown(org Organization) string {
+	var out strings.Builder
+
+	switch {
+	case !org.Initialized:
+		return "Not initialized. Run `foundry org init`.\n"
+	case org.Detail != "":
+		fmt.Fprintf(&out, "%s\n", org.Detail)
+		return out.String()
+	}
+
+	fmt.Fprintf(&out, "- Organization: %s\n", org.Name)
+	fmt.Fprintf(&out, "- Active agents: %d\n", org.ActiveAgents)
+	fmt.Fprintf(&out, "- Review required: %s\n", yesNo(org.ReviewRequired))
+
+	if len(org.Team) == 0 {
+		out.WriteString("\nNo engineers hired yet. Run `foundry org hire <role>`.\n")
+		return out.String()
+	}
+
+	out.WriteString("\n### Team\n\n")
+	for _, member := range org.Team {
+		fmt.Fprintf(&out, "- %s — %s (%s)%s\n", member.Name, member.Provider, member.Role, reportsTo(member))
+	}
+	return out.String()
+}
+
+// reportsTo renders a reporting line only when there is one worth stating.
+func reportsTo(member TeamMember) string {
+	if member.Manager == "" {
+		return ""
+	}
+	return ", reporting to " + member.Manager
+}
+
+func yesNo(value bool) string {
+	if value {
+		return "yes"
+	}
+	return "no"
 }
 
 func section(out *strings.Builder, title string) {
@@ -206,6 +284,31 @@ func orNone(value string) string {
 // copy would otherwise repeat it.
 const contextSection = "Current Context"
 
+// managedOrganizationBlock delimits the section Foundry maintains inside the
+// context document. The briefing renders the organization from live data in
+// its own section, so the copy embedded in the context would be duplicate —
+// and its HTML markers would be visible noise in terminal output.
+const (
+	managedBegin = "<!-- foundry:organization:begin -->"
+	managedEnd   = "<!-- foundry:organization:end -->"
+)
+
+// stripManagedBlocks removes Foundry-managed sections from a context document
+// before it is embedded in a briefing.
+func stripManagedBlocks(text string) string {
+	for {
+		start := strings.Index(text, managedBegin)
+		if start < 0 {
+			return text
+		}
+		end := strings.Index(text[start:], managedEnd)
+		if end < 0 {
+			return text[:start]
+		}
+		text = text[:start] + text[start+end+len(managedEnd):]
+	}
+}
+
 // embedContext prepares .foundry/context/current.md for inclusion under a
 // heading the renderer has already written.
 //
@@ -214,7 +317,7 @@ const contextSection = "Current Context"
 // byte for byte. The file on disk is untouched and stays a valid standalone
 // document, and the JSON briefing still carries the original text.
 func embedContext(text string) string {
-	trimmed := strings.TrimLeft(text, " \t\r\n")
+	trimmed := strings.TrimLeft(stripManagedBlocks(text), " \t\r\n")
 
 	line, rest, _ := strings.Cut(trimmed, "\n")
 	if !isContextHeading(line) {

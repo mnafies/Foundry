@@ -101,6 +101,9 @@ func (p *Printer) Status(s status.Status) {
 		p.line("%s %-*s %s", symbol, width, check.Name, p.dim(check.Detail))
 	}
 
+	p.heading("Organization")
+	p.organization(s.Organization)
+
 	p.heading("Providers")
 	p.tools(s.Providers)
 
@@ -123,6 +126,28 @@ func (p *Printer) Status(s status.Status) {
 	for _, issue := range s.Issues {
 		p.line("  %s %s", symbolMissing, issue)
 	}
+}
+
+// organization renders the status view of the AI organization.
+func (p *Printer) organization(org status.Organization) {
+	switch {
+	case !org.Initialized:
+		p.line("%s %s", p.paint(symbolWarn, colorYellow), "Not initialized")
+		p.line("Run: foundry org init")
+		return
+	case !org.Healthy:
+		p.line("%s %s", p.paint(symbolMissing, colorRed), "Invalid")
+		if org.Detail != "" {
+			p.line("%s", p.dim(org.Detail))
+		}
+	default:
+		p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
+	}
+
+	p.field("Name", org.Name)
+	p.field("Agents", itoa(org.Agents)+" active")
+	p.field("Departments", itoa(org.Departments))
+	p.field("Review Policy", org.ReviewPolicy)
 }
 
 func (p *Printer) tools(tools []status.Tool) {

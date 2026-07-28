@@ -1,0 +1,85 @@
+version: 1
+name: go-api
+description: A Go HTTP service built on the standard library, with a health endpoint, typed configuration and graceful shutdown.
+files:
+  # Shared project documentation.
+  - source: common/README.md.tmpl
+    destination: README.md
+  - source: common/PRODUCT.md.tmpl
+    destination: PRODUCT.md
+  - source: common/ROADMAP.md.tmpl
+    destination: ROADMAP.md
+  - source: common/SECURITY.md.tmpl
+    destination: SECURITY.md
+  - source: common/CLAUDE.md.tmpl
+    destination: CLAUDE.md
+  - source: common/AGENTS.md.tmpl
+    destination: AGENTS.md
+  - source: common/gitignore.tmpl
+    destination: .gitignore
+  - source: common/editorconfig.tmpl
+    destination: .editorconfig
+  - source: common/docs/architecture.md.tmpl
+    destination: docs/architecture.md
+  - source: common/docs/development.md.tmpl
+    destination: docs/development.md
+  - source: common/docs/adr/0001-initial-architecture.md.tmpl
+    destination: docs/adr/0001-initial-architecture.md
+
+  # Go module and application.
+  - source: projects/go-api/go.mod.tmpl
+    destination: go.mod
+  - source: projects/go-api/cmd/api/main.go.tmpl
+    destination: cmd/api/main.go
+  - source: projects/go-api/internal/app/app.go.tmpl
+    destination: internal/app/app.go
+  - source: projects/go-api/internal/app/app_test.go.tmpl
+    destination: internal/app/app_test.go
+  - source: projects/go-api/internal/config/config.go.tmpl
+    destination: internal/config/config.go
+  - source: projects/go-api/internal/config/config_test.go.tmpl
+    destination: internal/config/config_test.go
+  - source: projects/go-api/internal/healthcheck/healthcheck.go.tmpl
+    destination: internal/healthcheck/healthcheck.go
+  - source: projects/go-api/internal/healthcheck/healthcheck_test.go.tmpl
+    destination: internal/healthcheck/healthcheck_test.go
+  - source: projects/go-api/internal/health/handler.go.tmpl
+    destination: internal/health/handler.go
+  - source: projects/go-api/internal/health/handler_test.go.tmpl
+    destination: internal/health/handler_test.go
+  - source: projects/go-api/internal/server/server.go.tmpl
+    destination: internal/server/server.go
+  - source: projects/go-api/internal/server/server_test.go.tmpl
+    destination: internal/server/server_test.go
+
+  # Development tooling.
+  - source: projects/go-api/Makefile.tmpl
+    destination: Makefile
+  - source: projects/go-api/env.example.tmpl
+    destination: .env.example
+  - source: projects/go-api/scripts/dev.sh.tmpl
+    destination: scripts/dev.sh
+    executable: true
+  - source: projects/go-api/scripts/test.sh.tmpl
+    destination: scripts/test.sh
+    executable: true
+  - source: projects/go-api/github/workflows/ci.yml.tmpl
+    destination: .github/workflows/ci.yml
+  - source: projects/go-api/vscode/extensions.json.tmpl
+    destination: .vscode/extensions.json
+  - source: projects/go-api/vscode/settings.json.tmpl
+    destination: .vscode/settings.json
+
+  # Container deployment.
+  - source: projects/go-api/Dockerfile.tmpl
+    destination: Dockerfile
+    when:
+      deployment: [docker-compose]
+  - source: projects/go-api/docker-compose.yml.tmpl
+    destination: docker-compose.yml
+    when:
+      deployment: [docker-compose]
+  - source: projects/go-api/dockerignore.tmpl
+    destination: .dockerignore
+    when:
+      deployment: [docker-compose]
