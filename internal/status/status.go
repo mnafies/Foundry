@@ -31,6 +31,7 @@ type Status struct {
 	Runtime      []runtime.Check `json:"runtime"`
 	Organization Organization    `json:"organization"`
 	Orch         OrchIntegration `json:"orch"`
+	Work         Work            `json:"work"`
 	Providers    []Tool          `json:"providers"`
 	Orchestrator Tool            `json:"orchestrator"`
 	LastRun      LastRun         `json:"last_run"`
@@ -124,6 +125,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Runtime:      validation.Checks,
 		Organization: describeOrganization(ctx, rt, opts),
 		Orch:         describeOrch(ctx, rt, opts),
+		Work:         describeWork(rt),
 		Providers:    detect(ctx, opts.Providers),
 		Orchestrator: first(detect(ctx, []doctor.Checker{opts.Orchestrator})),
 	}
@@ -139,6 +141,15 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		}
 		status.Goal = rt.State.CurrentGoal
 		status.Tasks = rt.State.Progress
+		// Work management, once it exists, is the authoritative source for
+		// task counts: state.yaml's Progress is a plain summary an operator
+		// could hand-edit, while goal/task files are validated records.
+		if status.Work.Initialized && status.Work.Healthy {
+			status.Tasks.TotalTasks = status.Work.TotalTasks
+			status.Tasks.CompletedTasks = status.Work.Completed
+			status.Tasks.ActiveTasks = status.Work.InProgress
+			status.Tasks.BlockedTasks = status.Work.Blocked
+		}
 		status.LastRun = LastRun{ID: rt.State.LastRun.ID, Status: rt.State.LastRun.Status}
 	} else {
 		status.LastRun = LastRun{Status: state.RunNever}
@@ -147,6 +158,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 	status.Issues = issues(rt, validation, status.Providers)
 	status.Issues = append(status.Issues, organizationIssues(status.Organization)...)
 	status.Issues = append(status.Issues, orchIssues(status.Orch)...)
+	status.Issues = append(status.Issues, workIssues(status.Work)...)
 	status.Ready = len(status.Issues) == 0
 	return status
 }

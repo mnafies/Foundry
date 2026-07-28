@@ -142,6 +142,56 @@ All orch commands support `--json`.
 
 See [docs/architecture/orch-adapter.md](docs/architecture/orch-adapter.md).
 
+### Manage goals, tasks, and execution plans
+
+```sh
+foundry goal create \
+  --title "Build SecureLens MVP" \
+  --priority high
+
+foundry task create \
+  --goal build-securelens-mvp \
+  --title "Define product scope" \
+  --type product
+
+foundry task assign define-product-scope \
+  --agent chief-technology-officer
+
+foundry task dependency add implement-scanner \
+  --depends-on define-product-scope
+
+foundry plan create \
+  --goal build-securelens-mvp
+```
+
+```sh
+foundry goal list | show | update | close | validate
+foundry task list | show | update | assign | unassign | start | block | unblock | complete | cancel | validate
+foundry task dependency add | remove | list | graph | validate
+foundry task review request | approve | reject
+foundry plan show latest | list | validate latest | export latest --format markdown|json|yaml|orch
+```
+
+Goals and tasks live in `.foundry/work/` and initialize themselves on the
+first `goal create` or `task create` — there is no separate init command.
+A task's required dependencies must be completed (or a previously-completed
+task that was later archived) before it can start; a cancelled dependency
+never satisfies one. Assignment checks the agent is active and under its
+configured active-task capacity; review is a distinct, optional policy per
+task, and a task's sole implementer cannot also approve its own review.
+
+An execution plan is a deterministic, dependency-ordered snapshot of one
+goal's ready tasks, built once and never mutated in place — re-plan with
+`plan create` to pick up changes. `plan validate` distinguishes structurally
+invalid, valid-but-stale, and fully valid, and exits accordingly unless
+`--allow-stale` is passed. None of this invokes a provider or touches ORCH;
+`plan export --format orch` produces a portable specification without
+calling ORCH itself.
+
+All goal, task, and plan commands support `--json`.
+
+See [docs/architecture/work-management.md](docs/architecture/work-management.md).
+
 ### Inspect the machine
 
 ```bash
@@ -255,6 +305,7 @@ clone should carry the project's identity with it.
 - [Project generator](docs/architecture/project-generator.md)
 - [AI organization](docs/architecture/ai-organization.md)
 - [ORCH adapter](docs/architecture/orch-adapter.md)
+- [Work management](docs/architecture/work-management.md)
 - [ADR 0001: Project-local runtime](docs/adr/0001-project-local-runtime.md)
 - [ADR 0002: YAML state store](docs/adr/0002-yaml-state-store.md)
 - [ADR 0003: Human-editable constitution](docs/adr/0003-human-editable-constitution.md)
@@ -268,6 +319,9 @@ clone should carry the project's identity with it.
 - [ADR 0011: Foundry authoritative over ORCH sync](docs/adr/0011-foundry-authoritative-orch-sync.md)
 - [ADR 0012: Plan before ORCH mutation](docs/adr/0012-plan-before-orch-mutation.md)
 - [ADR 0013: Non-destructive ORCH drift policy](docs/adr/0013-non-destructive-orch-drift-policy.md)
+- [ADR 0014: Project-local goals and tasks](docs/adr/0014-project-local-goals-and-tasks.md)
+- [ADR 0015: Dependency-driven execution plans](docs/adr/0015-dependency-driven-execution-plans.md)
+- [ADR 0016: Planning without provider execution](docs/adr/0016-planning-without-provider-execution.md)
 
 ## Development
 

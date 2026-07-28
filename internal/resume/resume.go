@@ -68,6 +68,7 @@ type Briefing struct {
 	Rules        []string     `json:"operational_rules"`
 	Organization Organization `json:"organization"`
 	Orch         Orch         `json:"orch"`
+	Work         Work         `json:"work"`
 	Runtime      Runtime      `json:"runtime"`
 	NextStep     string       `json:"recommended_next_action"`
 }
@@ -181,6 +182,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 	if err != nil {
 		return Briefing{}, err
 	}
+	work := describeWork(rt)
 
 	return Briefing{
 		Version: rt.Config.Version,
@@ -205,12 +207,13 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Rules:        constitution.Rules(rt.Constitution, MaxRules),
 		Organization: describeOrganization(ctx, rt, opts),
 		Orch:         describeOrch(ctx, rt, opts),
+		Work:         work,
 		Runtime: Runtime{
 			Providers:    current.Providers,
 			Orchestrator: current.Orchestrator,
 			Ready:        current.Ready,
 		},
-		NextStep: nextStep(current, rt),
+		NextStep: nextStep(current, rt, work),
 	}, nil
 }
 
@@ -319,11 +322,34 @@ func describeProject(rt *runtime.Runtime) string {
 }
 
 // nextStep is a recommendation, not an instruction: it points the session at
-// the most useful thing given what Foundry can currently see.
-func nextStep(current status.Status, rt *runtime.Runtime) string {
+// the most useful thing given what Foundry can currently see. Once goals and
+// tasks exist, they are the authoritative source for this recommendation;
+// the free-text state.CurrentGoal is only a fallback for projects that
+// predate work management.
+func nextStep(current status.Status, rt *runtime.Runtime, work Work) string {
 	switch {
 	case len(current.Issues) > 0:
 		return "Resolve the reported runtime issues before starting work: " + current.Issues[0]
+	case work.Initialized:
+		for _, item := range work.ActiveWork {
+			if item.Status == "blocked" {
+				return fmt.Sprintf("Unblock %q, then continue: %s", item.Title, item.Detail)
+			}
+		}
+		for _, item := range work.ActiveWork {
+			if item.Status == "in_progress" {
+				return fmt.Sprintf("Continue %q.", item.Title)
+			}
+		}
+		for _, item := range work.ActiveWork {
+			if item.Status == "assigned" {
+				return fmt.Sprintf("Start %q: \"foundry task start\".", item.Title)
+			}
+		}
+		if len(work.Goals) > 0 {
+			return fmt.Sprintf("Start the next ready task toward %q.", work.Goals[0].Title)
+		}
+		return "Create the first goal: \"foundry goal create --title <title>\"."
 	case rt.State.Progress.BlockedTasks > 0:
 		return "Unblock the blocked work, then continue the current goal."
 	case rt.State.CurrentGoal != "":
