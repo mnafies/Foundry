@@ -66,6 +66,17 @@ func runHelperProcess(mode string) int {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "boom")
 		return 3
+	case "split":
+		// Interleaves writes to both streams, so a caller that combines them
+		// (as CombinedOutput does) is likely to see the two blocks mixed
+		// together, while a caller that captures them separately (Run) must
+		// still see each stream exactly as written, regardless of timing.
+		fmt.Fprint(os.Stdout, "STDOUT-A\n")
+		fmt.Fprint(os.Stderr, "STDERR-A\n")
+		time.Sleep(5 * time.Millisecond)
+		fmt.Fprint(os.Stdout, "STDOUT-B\n")
+		fmt.Fprint(os.Stderr, "STDERR-B\n")
+		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "unknown helper mode: %q\n", mode)
 		return 2
@@ -456,5 +467,46 @@ func TestEachCommandGetsAFreshDeadline(t *testing.T) {
 
 	if _, err := e.Output(context.Background(), self); err != nil {
 		t.Fatalf("second command failed after the executor's budget had already elapsed once: %v", err)
+	}
+}
+
+// Run must report stdout and stderr separately, even when a process
+// interleaves writes to both — unlike Output, which combines them and would
+// let a stderr line land in the middle of stdout's content.
+func TestRunCapturesStdoutAndStderrSeparately(t *testing.T) {
+	helperMode(t, "split")
+	self := helperSelf(t)
+
+	result, err := System().(SplitExecutor).Run(context.Background(), self)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.Stdout != "STDOUT-A\nSTDOUT-B" {
+		t.Errorf("Stdout = %q, want the two stdout lines only, in order", result.Stdout)
+	}
+	if result.Stderr != "STDERR-A\nSTDERR-B" {
+		t.Errorf("Stderr = %q, want the two stderr lines only, in order", result.Stderr)
+	}
+	if result.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0", result.ExitCode)
+	}
+}
+
+// A failed command run through Run must still preserve both streams for
+// diagnostics, on the returned CommandError.
+func TestRunPreservesBothStreamsOnFailure(t *testing.T) {
+	helperMode(t, "fail")
+	self := helperSelf(t)
+
+	_, err := System().(SplitExecutor).Run(context.Background(), self)
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) {
+		t.Fatalf("error = %v, want a *CommandError", err)
+	}
+	if commandErr.Stderr != "boom" {
+		t.Errorf("Stderr = %q, want %q", commandErr.Stderr, "boom")
+	}
+	if commandErr.ExitCode != 3 {
+		t.Errorf("ExitCode = %d, want 3", commandErr.ExitCode)
 	}
 }

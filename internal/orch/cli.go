@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func (c *CLI) Inspect(ctx context.Context, root string) (Capabilities, error) {
 		return Capabilities{}, fmt.Errorf("%w: install ORCH or run with --allow-unavailable", ErrBinaryNotFound)
 	}
 
-	version, err := c.run(ctx, root, InspectTimeout, "--version")
+	version, _, err := c.run(ctx, root, InspectTimeout, "--version")
 	if err != nil {
 		return Capabilities{}, fmt.Errorf("%w: reading the version: %w", ErrCommandFailed, err)
 	}
@@ -68,7 +69,7 @@ func (c *CLI) Inspect(ctx context.Context, root string) (Capabilities, error) {
 		Version:   firstLine(version),
 	}
 
-	help, err := c.run(ctx, root, InspectTimeout, "--help")
+	help, _, err := c.run(ctx, root, InspectTimeout, "--help")
 	if err != nil {
 		return capabilities, fmt.Errorf("%w: reading the command list: %w", ErrCommandFailed, err)
 	}
@@ -80,8 +81,8 @@ func (c *CLI) Inspect(ctx context.Context, root string) (Capabilities, error) {
 
 	// A workspace is what unlocks the entity commands. Asking for the agent
 	// help is a read-only way to find out.
-	agentHelp, err := c.run(ctx, root, InspectTimeout, "agent", "add", "--help")
-	if err != nil || strings.Contains(agentHelp, "Not initialized") {
+	agentHelp, agentHelpErrOut, err := c.run(ctx, root, InspectTimeout, "agent", "add", "--help")
+	if err != nil || strings.Contains(agentHelp, "Not initialized") || strings.Contains(agentHelpErrOut, "Not initialized") {
 		capabilities.WorkspaceInitialized = false
 		return capabilities, nil
 	}
@@ -108,7 +109,7 @@ func (c *CLI) Initialize(ctx context.Context, root string, spec InitSpec) (InitR
 		return InitResult{Initialized: true, Detail: "an ORCH workspace already exists"}, nil
 	}
 
-	if _, err := c.run(ctx, root, MutateTimeout, "init"); err != nil {
+	if _, _, err := c.run(ctx, root, MutateTimeout, "init"); err != nil {
 		return InitResult{}, fmt.Errorf("%w: orch init: %w", ErrCommandFailed, err)
 	}
 	return InitResult{Initialized: true, Detail: "created the ORCH workspace"}, nil
@@ -116,9 +117,9 @@ func (c *CLI) Initialize(ctx context.Context, root string, spec InitSpec) (InitR
 
 // ListTeams reads ORCH's teams.
 func (c *CLI) ListTeams(ctx context.Context, root string) ([]RemoteTeam, error) {
-	out, err := c.run(ctx, root, InspectTimeout, "team", "list", "--json")
+	stdout, stderr, err := c.run(ctx, root, InspectTimeout, "team", "list", "--json")
 	if err != nil {
-		return nil, c.entityError("team list", out, err)
+		return nil, c.entityError("team list", stdout, stderr, err)
 	}
 
 	var teams []struct {
@@ -131,7 +132,7 @@ func (c *CLI) ListTeams(ctx context.Context, root string) ([]RemoteTeam, error) 
 			AgentID string `json:"agent_id"`
 		} `json:"members"`
 	}
-	if err := decode(out, &teams); err != nil {
+	if err := decode(stdout, &teams); err != nil {
 		return nil, err
 	}
 
@@ -154,9 +155,9 @@ func (c *CLI) ListTeams(ctx context.Context, root string) ([]RemoteTeam, error) 
 
 // ListAgents reads ORCH's agents.
 func (c *CLI) ListAgents(ctx context.Context, root string) ([]RemoteAgent, error) {
-	out, err := c.run(ctx, root, InspectTimeout, "agent", "list", "--json")
+	stdout, stderr, err := c.run(ctx, root, InspectTimeout, "agent", "list", "--json")
 	if err != nil {
-		return nil, c.entityError("agent list", out, err)
+		return nil, c.entityError("agent list", stdout, stderr, err)
 	}
 
 	var agents []struct {
@@ -166,7 +167,7 @@ func (c *CLI) ListAgents(ctx context.Context, root string) ([]RemoteAgent, error
 		Role    string `json:"role"`
 		Status  string `json:"status"`
 	}
-	if err := decode(out, &agents); err != nil {
+	if err := decode(stdout, &agents); err != nil {
 		return nil, err
 	}
 
@@ -189,9 +190,9 @@ func (c *CLI) CreateAgent(ctx context.Context, root string, spec AgentSpec) (Rem
 		args = append(args, "--approval-policy", spec.ApprovalPolicy)
 	}
 
-	out, err := c.run(ctx, root, MutateTimeout, args...)
+	stdout, stderr, err := c.run(ctx, root, MutateTimeout, args...)
 	if err != nil {
-		return RemoteAgent{}, c.entityError("agent add", out, err)
+		return RemoteAgent{}, c.entityError("agent add", stdout, stderr, err)
 	}
 
 	var created struct {
@@ -201,7 +202,7 @@ func (c *CLI) CreateAgent(ctx context.Context, root string, spec AgentSpec) (Rem
 		Role    string `json:"role"`
 		Status  string `json:"status"`
 	}
-	if err := decode(out, &created); err != nil {
+	if err := decode(stdout, &created); err != nil {
 		return RemoteAgent{}, err
 	}
 	if created.ID == "" {
@@ -227,9 +228,9 @@ func (c *CLI) CreateTeam(ctx context.Context, root string, spec TeamSpec) (Remot
 		args = append(args, "--members", strings.Join(spec.MemberAgentIDs, ","))
 	}
 
-	out, err := c.run(ctx, root, MutateTimeout, args...)
+	stdout, stderr, err := c.run(ctx, root, MutateTimeout, args...)
 	if err != nil {
-		return RemoteTeam{}, c.entityError("team create", out, err)
+		return RemoteTeam{}, c.entityError("team create", stdout, stderr, err)
 	}
 
 	var created struct {
@@ -239,7 +240,7 @@ func (c *CLI) CreateTeam(ctx context.Context, root string, spec TeamSpec) (Remot
 		Status      string `json:"status"`
 		LeadAgentID string `json:"lead_agent_id"`
 	}
-	if err := decode(out, &created); err != nil {
+	if err := decode(stdout, &created); err != nil {
 		return RemoteTeam{}, err
 	}
 	if created.ID == "" {
@@ -253,9 +254,9 @@ func (c *CLI) CreateTeam(ctx context.Context, root string, spec TeamSpec) (Remot
 
 // JoinTeam places an agent in a team.
 func (c *CLI) JoinTeam(ctx context.Context, root, teamID, agentID string) error {
-	out, err := c.run(ctx, root, MutateTimeout, "team", "join", teamID, agentID)
+	stdout, stderr, err := c.run(ctx, root, MutateTimeout, "team", "join", teamID, agentID)
 	if err != nil {
-		return c.entityError("team join", out, err)
+		return c.entityError("team join", stdout, stderr, err)
 	}
 	return nil
 }
@@ -263,15 +264,25 @@ func (c *CLI) JoinTeam(ctx context.Context, root, teamID, agentID string) error 
 // DisableAgent stands an agent down. It is never removed: ORCH state that
 // Foundry did not create is not Foundry's to delete.
 func (c *CLI) DisableAgent(ctx context.Context, root, agentID string) error {
-	out, err := c.run(ctx, root, MutateTimeout, "agent", "disable", agentID)
+	stdout, stderr, err := c.run(ctx, root, MutateTimeout, "agent", "disable", agentID)
 	if err != nil {
-		return c.entityError("agent disable", out, err)
+		return c.entityError("agent disable", stdout, stderr, err)
 	}
 	return nil
 }
 
-// run executes ORCH in a project directory.
-func (c *CLI) run(ctx context.Context, root string, timeout time.Duration, args ...string) (string, error) {
+// run executes ORCH in a project directory, and reports stdout and stderr
+// separately.
+//
+// The executor may or may not support separating the two streams: the
+// system executor does (via exec.SplitExecutor), but a fake host that only
+// implements the plain exec.Executor.Output method does not, and every
+// existing test built on such a fake must keep working. In that fallback
+// case, stdout carries Output's combined result exactly as before, and
+// stderr is empty — that combined string was already what every caller
+// parsed prior to this method returning two values, so nothing downstream
+// regresses; it only stops happening for the real, split-capable executor.
+func (c *CLI) run(ctx context.Context, root string, timeout time.Duration, args ...string) (stdout, stderr string, err error) {
 	stageCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -279,20 +290,58 @@ func (c *CLI) run(ctx context.Context, root string, timeout time.Duration, args 
 	// directory flag, so the command is run *in* the project root rather than
 	// pointed at it.
 	runner := exec.InDir(exec.WithTimeout(c.exec, timeout), root)
-	return runner.Output(stageCtx, Binary, args...)
+
+	if splitter, ok := runner.(exec.SplitExecutor); ok {
+		result, runErr := splitter.Run(stageCtx, Binary, args...)
+		return result.Stdout, result.Stderr, runErr
+	}
+
+	out, runErr := runner.Output(stageCtx, Binary, args...)
+	return out, "", runErr
 }
 
 // entityError turns an ORCH failure into something actionable, recognising the
 // uninitialized-workspace case ORCH reports in prose rather than in an exit
-// code.
-func (c *CLI) entityError(command, out string, err error) error {
-	if strings.Contains(out, "Not initialized") {
+// code. It checks both streams: ORCH's own prose diagnostics have appeared on
+// either one depending on the command, and a fallback (non-split) executor
+// reports everything through stdout regardless.
+func (c *CLI) entityError(command, stdout, stderr string, err error) error {
+	if strings.Contains(stdout, "Not initialized") || strings.Contains(stderr, "Not initialized") {
 		return fmt.Errorf("%w: run \"orch init\" in the project, or \"foundry orch init\"", ErrWorkspaceMissing)
+	}
+	if strings.TrimSpace(stderr) != "" {
+		return fmt.Errorf("%w: %s: %w (stderr: %s)", ErrCommandFailed, command, err, preview(stderr))
 	}
 	return fmt.Errorf("%w: %s: %w", ErrCommandFailed, command, err)
 }
 
-// decode parses ORCH JSON, treating the output as untrusted and bounded.
+// previewLimit bounds how much untrusted process output a diagnostic message
+// ever quotes, so a malformed or hostile response cannot turn an error into a
+// multi-megabyte dump.
+const previewLimit = 200
+
+// preview bounds and escapes untrusted output for an error message. Escaping
+// (via strconv.Quote) is what keeps a control character or an embedded
+// newline from corrupting the surrounding error text or a terminal.
+func preview(s string) string {
+	if len(s) > previewLimit {
+		s = s[:previewLimit] + "…"
+	}
+	return strconv.Quote(s)
+}
+
+// decode parses ORCH JSON strictly: exactly one JSON value, optionally
+// preceded by a status line ORCH sometimes writes before the document, and
+// nothing else.
+//
+// A leading prefix is tolerated because ORCH is observed doing this on
+// success (see TestDecodeToleratesALeadingStatusLine); trailing content
+// never is. A second JSON document, Cobra/Commander usage text, or any other
+// stray output after the first value is exactly the failure mode this
+// function exists to catch — silently accepting it would let the caller
+// build behaviour on whichever value happened to parse, or on a document
+// that merely looks complete but is followed by more that was never meant to
+// be there.
 func decode(out string, target any) error {
 	trimmed := strings.TrimSpace(out)
 	if trimmed == "" {
@@ -302,12 +351,18 @@ func decode(out string, target any) error {
 		return fmt.Errorf("%w: output exceeds %d bytes", ErrMalformedOutput, MaxOutputBytes)
 	}
 
-	// ORCH occasionally prefixes JSON with a status line; take the document.
+	body := trimmed
 	if start := strings.IndexAny(trimmed, "[{"); start > 0 {
-		trimmed = trimmed[start:]
+		body = trimmed[start:]
 	}
-	if err := json.Unmarshal([]byte(trimmed), target); err != nil {
-		return fmt.Errorf("%w: %v", ErrMalformedOutput, err)
+
+	decoder := json.NewDecoder(strings.NewReader(body))
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("%w: %v (raw output: %s)", ErrMalformedOutput, err, preview(trimmed))
+	}
+
+	if remainder := strings.TrimSpace(body[decoder.InputOffset():]); remainder != "" {
+		return fmt.Errorf("%w: unexpected trailing output after JSON: %s", ErrMalformedOutput, preview(remainder))
 	}
 	return nil
 }

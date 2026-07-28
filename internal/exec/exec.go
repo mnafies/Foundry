@@ -8,6 +8,7 @@
 package exec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -63,8 +64,16 @@ type CommandError struct {
 	// ExitCode is the process exit status, or -1 when it never exited.
 	ExitCode int
 
-	// Output is the combined stdout and stderr captured before the end.
+	// Output is the combined stdout and stderr captured before the end. It is
+	// populated by every command, regardless of how it was run.
 	Output string
+
+	// Stdout and Stderr are populated only when the command was run through
+	// Run/SplitExecutor, which captures the two streams separately rather
+	// than interleaving them. Both are empty for a command run through the
+	// plain Output method, which never had separate streams to report.
+	Stdout string
+	Stderr string
 
 	// Err is the underlying os/exec error.
 	Err error
@@ -106,6 +115,37 @@ type Executor interface {
 	// Many CLIs print their version banner to stderr, so both are captured.
 	// A non-zero exit is returned as an error alongside whatever was printed.
 	Output(ctx context.Context, name string, args ...string) (string, error)
+}
+
+// Result is the outcome of running a command with its streams captured
+// separately, for a caller that needs to tell structured stdout apart from
+// diagnostic stderr rather than treating them as one blob.
+type Result struct {
+	// Stdout is the trimmed contents of the process's standard output.
+	Stdout string
+
+	// Stderr is the trimmed contents of the process's standard error.
+	Stderr string
+
+	// ExitCode is the process exit status, or -1 when it never exited.
+	ExitCode int
+}
+
+// SplitExecutor is implemented by executors that can report a command's
+// stdout and stderr separately, rather than interleaving them the way the
+// plain Output method does.
+//
+// It is a separate, optional interface — not an addition to Executor — so
+// every existing fake executor across the codebase (which implements only
+// LookPath and Output) keeps compiling unchanged. A caller that needs
+// separated streams type-asserts for this interface and falls back to
+// Output when an executor does not provide it.
+type SplitExecutor interface {
+	// Run behaves like Output, except the two streams are captured into
+	// separate buffers instead of one, so a caller parsing structured output
+	// from stdout is never tripped up by a diagnostic line a program wrote to
+	// stderr landing in the middle of it.
+	Run(ctx context.Context, name string, args ...string) (Result, error)
 }
 
 // System returns the Executor backed by the real host.
@@ -209,6 +249,53 @@ func (s systemExecutor) Output(ctx context.Context, name string, args ...string)
 		ExitCode: exitCode(err),
 		Output:   trimmed,
 		Err:      err,
+	}
+}
+
+// Run behaves like Output but captures stdout and stderr into separate
+// buffers, implementing SplitExecutor. It shares Output's timeout, working
+// directory and deadline-attribution behaviour exactly — only how the two
+// streams are captured differs.
+func (s systemExecutor) Run(ctx context.Context, name string, args ...string) (Result, error) {
+	timeout := s.timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = s.dir
+	cmd.WaitDelay = time.Second
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	runErr := cmd.Run()
+	result := Result{
+		Stdout: strings.TrimSpace(stdout.String()),
+		Stderr: strings.TrimSpace(stderr.String()),
+	}
+	if runErr == nil {
+		result.ExitCode = 0
+		return result, nil
+	}
+	result.ExitCode = exitCode(runErr)
+
+	combined := strings.TrimSpace(strings.TrimSpace(stdout.String()) + "\n" + strings.TrimSpace(stderr.String()))
+	return result, &CommandError{
+		Command:  command(name, args),
+		Timeout:  timeout,
+		TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil,
+		Canceled: parent.Err() != nil,
+		ExitCode: result.ExitCode,
+		Output:   combined,
+		Stdout:   result.Stdout,
+		Stderr:   result.Stderr,
+		Err:      runErr,
 	}
 }
 
