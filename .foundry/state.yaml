@@ -1,0 +1,17 @@
+version: 1
+lifecycle: active
+phase: foundation
+current_goal: Build the Foundry project runtime
+current_milestone: v0.1
+current_sprint: 1
+progress:
+    completed_tasks: 0
+    active_tasks: 0
+    blocked_tasks: 0
+    total_tasks: 0
+last_run:
+    id: ""
+    status: never
+    started_at: null
+    completed_at: null
+updated_at: 2026-07-28T00:03:39.273043Z

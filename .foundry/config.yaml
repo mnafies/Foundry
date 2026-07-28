@@ -1,0 +1,12 @@
+version: 1
+runtime:
+    provider: auto
+    orchestrator: orch
+project:
+    state_file: state.yaml
+    constitution_file: constitution.md
+    context_file: context/current.md
+memory:
+    decisions_file: memory/decisions.yaml
+    facts_file: memory/facts.yaml
+    lessons_file: memory/lessons.yaml

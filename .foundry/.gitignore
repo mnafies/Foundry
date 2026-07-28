@@ -1,0 +1,7 @@
+# Foundry runtime: ephemeral content only.
+# State, constitution, context and memory are intentionally version-controlled.
+runs/*
+!runs/.gitkeep
+locks/*
+!locks/.gitkeep
+backups/*
