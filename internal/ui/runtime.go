@@ -1,0 +1,176 @@
+package ui
+
+import (
+	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/runtime"
+	"github.com/mnafies/foundry/internal/status"
+	"github.com/mnafies/foundry/internal/version"
+)
+
+// RuntimeInit renders the outcome of "foundry runtime init".
+func (p *Printer) RuntimeInit(result runtime.InitResult) {
+	p.line("%s Runtime %s", version.Name, p.dim(version.Version))
+	p.heading("Resources")
+
+	width := columnFor(len(result.Resources), func(i int) string { return result.Resources[i].Path })
+	for _, resource := range result.Resources {
+		p.line("%s %-*s %s", p.actionSymbol(resource.Action), width, resource.Path, p.dim(string(resource.Action)))
+	}
+
+	p.heading("Summary")
+	p.line("%d Created", result.Count(runtime.ActionCreated))
+	p.line("%d Preserved", result.Count(runtime.ActionPreserved))
+	if result.Forced {
+		p.line("%d Replaced", result.Count(runtime.ActionReplaced))
+	}
+	if result.BackupDir != "" {
+		p.line("Backups: %s", result.BackupDir)
+	}
+
+	p.line("")
+	p.line("Project ID: %s", result.ProjectID)
+	p.line("%s", p.paint("Runtime Ready", colorGreen))
+}
+
+// actionSymbol distinguishes generated content from content left alone.
+func (p *Printer) actionSymbol(action runtime.Action) string {
+	switch action {
+	case runtime.ActionCreated:
+		return p.paint(symbolOK, colorGreen)
+	case runtime.ActionReplaced:
+		return p.paint(symbolWarn, colorYellow)
+	default:
+		return p.dim(symbolKept)
+	}
+}
+
+// RuntimeValidation renders the outcome of "foundry runtime validate".
+func (p *Printer) RuntimeValidation(report runtime.ValidationReport) {
+	p.line("%s Runtime Validation %s", version.Name, p.dim(version.Version))
+	p.line("")
+
+	width := columnFor(len(report.Checks), func(i int) string { return report.Checks[i].Name })
+	for _, check := range report.Checks {
+		symbol := p.paint(symbolMissing, colorRed)
+		if check.OK {
+			symbol = p.paint(symbolOK, colorGreen)
+		}
+		p.line("%s %-*s %s", symbol, width, check.Name, p.dim(check.Detail))
+	}
+
+	p.line("")
+	if report.Valid() {
+		p.line("%s", p.paint("Runtime Valid", colorGreen))
+		return
+	}
+	p.line("%s", p.paint("Runtime Invalid", colorRed))
+}
+
+// Status renders "foundry status".
+func (p *Printer) Status(s status.Status) {
+	p.line("%s Project Status %s", version.Name, p.dim(version.Version))
+
+	p.heading("Project")
+	p.field("Name", s.Project.Name)
+	p.field("ID", s.Project.ID)
+	p.field("Lifecycle", string(s.Project.Lifecycle))
+	p.field("Phase", string(s.Project.Phase))
+	p.field("Milestone", s.Project.Milestone)
+	p.field("Sprint", itoa(s.Project.Sprint))
+
+	p.heading("Goal")
+	if s.Goal == "" {
+		p.line("%s", p.dim("no goal set"))
+	} else {
+		p.line("%s", s.Goal)
+	}
+
+	p.heading("Tasks")
+	p.line("%d Completed", s.Tasks.CompletedTasks)
+	p.line("%d Active", s.Tasks.ActiveTasks)
+	p.line("%d Blocked", s.Tasks.BlockedTasks)
+	p.line("%d Total", s.Tasks.TotalTasks)
+
+	p.heading("Runtime")
+	width := columnFor(len(s.Runtime), func(i int) string { return s.Runtime[i].Name })
+	for _, check := range s.Runtime {
+		symbol := p.paint(symbolMissing, colorRed)
+		if check.OK {
+			symbol = p.paint(symbolOK, colorGreen)
+		}
+		p.line("%s %-*s %s", symbol, width, check.Name, p.dim(check.Detail))
+	}
+
+	p.heading("Providers")
+	p.tools(s.Providers)
+
+	p.heading("Orchestrator")
+	p.tools([]status.Tool{s.Orchestrator})
+
+	p.heading("Last Run")
+	if s.LastRun.Status == "" || s.LastRun.Status == "never" {
+		p.line("Never")
+	} else {
+		p.line("%s %s", s.LastRun.ID, s.LastRun.Status)
+	}
+
+	p.line("")
+	if s.Ready {
+		p.line("%s", p.paint("Ready", colorGreen))
+		return
+	}
+	p.line("%s", p.paint("Not Ready", colorRed))
+	for _, issue := range s.Issues {
+		p.line("  %s %s", symbolMissing, issue)
+	}
+}
+
+func (p *Printer) tools(tools []status.Tool) {
+	width := columnFor(len(tools), func(i int) string { return tools[i].Name })
+	for _, tool := range tools {
+		symbol, detail := p.paint(symbolMissing, colorRed), p.dim(labelMissing)
+		if tool.Available {
+			symbol = p.paint(symbolOK, colorGreen)
+			detail = tool.Version
+			if detail == "" {
+				detail = p.dim(labelUnknown)
+			}
+		}
+		p.line("%s %-*s %s", symbol, width, tool.Name, detail)
+	}
+}
+
+// MemoryEntries renders "foundry memory list".
+func (p *Printer) MemoryEntries(entries []memory.Entry) {
+	if len(entries) == 0 {
+		p.line("%s", p.dim("no memory entries recorded"))
+		return
+	}
+
+	for i, entry := range entries {
+		if i > 0 {
+			p.line("")
+		}
+		p.line("%s %s", p.paint(string(entry.Category), colorGreen), entry.Title)
+		p.line("  %s", entry.Content)
+		p.line("  %s", p.dim(entryMeta(entry)))
+	}
+}
+
+// MemoryAdded confirms a stored entry.
+func (p *Printer) MemoryAdded(entry memory.Entry) {
+	p.line("%s Remembered %s: %s", p.paint(symbolOK, colorGreen), entry.Category, entry.Title)
+	p.line("  %s", p.dim(entryMeta(entry)))
+}
+
+func entryMeta(entry memory.Entry) string {
+	meta := entry.ID + "  " + entry.CreatedAt.Format("2006-01-02 15:04:05Z") + "  source=" + entry.Source
+	if len(entry.Tags) > 0 {
+		meta += "  tags=" + join(entry.Tags, ",")
+	}
+	return meta
+}
+
+func (p *Printer) field(name, value string) {
+	p.line("%-16s %s", name, value)
+}

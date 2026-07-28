@@ -1,0 +1,12 @@
+version: 1
+entries:
+    - id: mem_fcd03e899cc90107300c9e6064d05519
+      category: decision
+      title: Use YAML for v0.1 runtime
+      content: Foundry v0.1 stores project state in project-local YAML files.
+      tags:
+        - architecture
+        - runtime
+      source: human
+      created_at: 2026-07-28T00:03:41.117895Z
+      updated_at: 2026-07-28T00:03:41.117895Z

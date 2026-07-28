@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mnafies/foundry/internal/runtime"
+	"github.com/mnafies/foundry/internal/exec"
 )
 
 // fakeExecutor is a host with a fixed set of installed tools. It exists to
@@ -23,7 +23,7 @@ func (f fakeExecutor) LookPath(name string) (string, error) {
 	if _, ok := f.installed[name]; ok {
 		return "/fake/bin/" + name, nil
 	}
-	return "", runtime.ErrNotFound
+	return "", exec.ErrNotFound
 }
 
 func (f fakeExecutor) Output(_ context.Context, name string, _ ...string) (string, error) {

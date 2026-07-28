@@ -1,10 +1,10 @@
 package doctor
 
-import "github.com/mnafies/foundry/internal/runtime"
+import "github.com/mnafies/foundry/internal/exec"
 
 // NewOrchChecker detects ORCH, Foundry's multi-agent orchestrator.
 // Recommended: Foundry falls back to single-agent execution without it.
-func NewOrchChecker(e runtime.Executor) Checker {
+func NewOrchChecker(e exec.Executor) Checker {
 	return binaryChecker{
 		name:        "ORCH",
 		category:    CategoryEnvironment,

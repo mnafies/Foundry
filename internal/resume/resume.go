@@ -1,0 +1,205 @@
+// Package resume turns a project runtime into a briefing an AI engineer can
+// read at the start of a session, instead of reading the whole repository.
+//
+// The package separates gathering from rendering: Build produces a typed
+// Briefing, and the renderers in this package turn it into terminal text,
+// Markdown or JSON.
+package resume
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/mnafies/foundry/internal/constitution"
+	"github.com/mnafies/foundry/internal/exec"
+	"github.com/mnafies/foundry/internal/git"
+	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/runtime"
+	"github.com/mnafies/foundry/internal/status"
+)
+
+// ErrUnsupportedFormat reports an unknown --format value.
+var ErrUnsupportedFormat = errors.New("unsupported output format")
+
+// Format selects a rendering.
+type Format string
+
+// Supported output formats.
+const (
+	FormatTerminal Format = "terminal"
+	FormatMarkdown Format = "markdown"
+	FormatJSON     Format = "json"
+)
+
+// Formats lists every supported format.
+func Formats() []Format { return []Format{FormatTerminal, FormatMarkdown, FormatJSON} }
+
+// ParseFormat validates a format supplied on the command line.
+func ParseFormat(s string) (Format, error) {
+	for _, format := range Formats() {
+		if Format(s) == format {
+			return format, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %q (want terminal, markdown or json)", ErrUnsupportedFormat, s)
+}
+
+// MaxRules caps how much of the constitution a briefing carries, keeping the
+// context useful rather than exhaustive.
+const MaxRules = 20
+
+// MaxEntriesPerCategory caps how many memories a briefing carries per category.
+const MaxEntriesPerCategory = 10
+
+// Briefing is the typed, stable shape of a resume. It is the schema of
+// "foundry resume --format json".
+type Briefing struct {
+	Version   int      `json:"version"`
+	Project   Project  `json:"project"`
+	State     State    `json:"state"`
+	Git       git.Info `json:"git"`
+	Context   string   `json:"context"`
+	Decisions []Item   `json:"decisions"`
+	Facts     []Item   `json:"facts"`
+	Lessons   []Item   `json:"lessons"`
+	Rules     []string `json:"operational_rules"`
+	Runtime   Runtime  `json:"runtime"`
+	NextStep  string   `json:"recommended_next_action"`
+}
+
+// Project identifies the project being resumed.
+type Project struct {
+	Name        string `json:"name"`
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	Repository  string `json:"repository,omitempty"`
+}
+
+// State is where the project stands.
+type State struct {
+	Lifecycle string `json:"lifecycle"`
+	Phase     string `json:"phase"`
+	Milestone string `json:"milestone"`
+	Sprint    int    `json:"sprint"`
+	Goal      string `json:"goal"`
+}
+
+// Item is one memory entry, flattened for the briefing.
+type Item struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Content string   `json:"content"`
+	Tags    []string `json:"tags,omitempty"`
+}
+
+// Runtime reports the engines available to the session.
+type Runtime struct {
+	Providers    []status.Tool `json:"providers"`
+	Orchestrator status.Tool   `json:"orchestrator"`
+	Ready        bool          `json:"ready"`
+}
+
+// Options injects everything gathering depends on.
+type Options struct {
+	// Exec backs Git inspection and provider detection.
+	Exec exec.Executor
+
+	// Status supplies the provider/orchestrator detection.
+	Status status.Options
+
+	// CommitLimit bounds how much history the briefing carries.
+	CommitLimit int
+}
+
+// Build gathers a briefing from a loaded runtime.
+//
+// It refuses a nil runtime: a briefing assembled from an unreadable project
+// would mislead the very session it is meant to orient.
+func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.ValidationReport, opts Options) (Briefing, error) {
+	if rt == nil {
+		return Briefing{}, fmt.Errorf("%w: cannot brief an unreadable project", runtime.ErrNotInitialized)
+	}
+	if opts.Exec == nil {
+		opts.Exec = exec.System()
+	}
+	if opts.CommitLimit <= 0 {
+		opts.CommitLimit = git.DefaultCommitLimit
+	}
+	if opts.Status.Exec == nil {
+		opts.Status.Exec = opts.Exec
+	}
+
+	current := status.Build(ctx, rt, validation, opts.Status)
+	entries, err := rt.Memory.LoadAll()
+	if err != nil {
+		return Briefing{}, err
+	}
+
+	return Briefing{
+		Version: rt.Config.Version,
+		Project: Project{
+			Name:        rt.Project.Name,
+			ID:          rt.Project.ID,
+			Description: describeProject(rt),
+			Repository:  rt.Project.Repository.Remote,
+		},
+		State: State{
+			Lifecycle: string(rt.State.Lifecycle),
+			Phase:     string(rt.State.Phase),
+			Milestone: rt.State.CurrentMilestone,
+			Sprint:    rt.State.CurrentSprint,
+			Goal:      rt.State.CurrentGoal,
+		},
+		Git:       git.NewInspector(opts.Exec, rt.Layout.Root).Inspect(ctx, opts.CommitLimit),
+		Context:   rt.Context,
+		Decisions: items(entries[memory.Decision]),
+		Facts:     items(entries[memory.Fact]),
+		Lessons:   items(entries[memory.Lesson]),
+		Rules:     constitution.Rules(rt.Constitution, MaxRules),
+		Runtime: Runtime{
+			Providers:    current.Providers,
+			Orchestrator: current.Orchestrator,
+			Ready:        current.Ready,
+		},
+		NextStep: nextStep(current, rt),
+	}, nil
+}
+
+func describeProject(rt *runtime.Runtime) string {
+	if rt.State.CurrentGoal != "" {
+		return rt.State.CurrentGoal
+	}
+	return rt.Project.Name
+}
+
+// nextStep is a recommendation, not an instruction: it points the session at
+// the most useful thing given what Foundry can currently see.
+func nextStep(current status.Status, rt *runtime.Runtime) string {
+	switch {
+	case len(current.Issues) > 0:
+		return "Resolve the reported runtime issues before starting work: " + current.Issues[0]
+	case rt.State.Progress.BlockedTasks > 0:
+		return "Unblock the blocked work, then continue the current goal."
+	case rt.State.CurrentGoal != "":
+		return "Continue implementing the current goal: " + rt.State.CurrentGoal
+	default:
+		return "Set a current goal in .foundry/state.yaml, then begin work."
+	}
+}
+
+func items(entries []memory.Entry) []Item {
+	out := make([]Item, 0, len(entries))
+	for i, entry := range entries {
+		if i >= MaxEntriesPerCategory {
+			break
+		}
+		out = append(out, Item{
+			ID:      entry.ID,
+			Title:   entry.Title,
+			Content: entry.Content,
+			Tags:    entry.Tags,
+		})
+	}
+	return out
+}
