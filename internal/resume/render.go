@@ -80,6 +80,9 @@ func renderTerminal(b Briefing) string {
 	section(&out, "AI Organization")
 	out.WriteString(organizationLines(b.Organization))
 
+	section(&out, "ORCH Integration")
+	out.WriteString(orchLines(b.Orch))
+
 	section(&out, contextSection)
 	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
 
@@ -135,6 +138,9 @@ func renderMarkdown(b Briefing) string {
 	out.WriteString("\n## AI Organization\n\n")
 	out.WriteString(organizationMarkdown(b.Organization))
 
+	out.WriteString("\n## ORCH Integration\n\n")
+	out.WriteString(orchMarkdown(b.Orch))
+
 	out.WriteString("\n## Operational Rules\n\n")
 	for _, operatingRule := range b.Rules {
 		fmt.Fprintf(&out, "- %s\n", operatingRule)
@@ -152,6 +158,61 @@ func renderMarkdown(b Briefing) string {
 	out.WriteString("\n## Recommended Next Action\n\n")
 	fmt.Fprintf(&out, "%s\n", b.NextStep)
 
+	return out.String()
+}
+
+// orchLines renders the execution backend for the terminal briefing.
+func orchLines(o Orch) string {
+	var out strings.Builder
+
+	switch {
+	case !o.Initialized:
+		return "Not initialized. Run \"foundry orch init\".\n"
+	case o.Detail != "":
+		fmt.Fprintf(&out, "%s\n", o.Detail)
+		return out.String()
+	}
+
+	fmt.Fprintf(&out, "Status: %s\n", o.Status)
+	if o.Version != "" {
+		fmt.Fprintf(&out, "ORCH version: %s\n", o.Version)
+	}
+	fmt.Fprintf(&out, "Teams synchronized: %d\n", o.Teams)
+	fmt.Fprintf(&out, "Agents synchronized: %d\n", o.Agents)
+	fmt.Fprintf(&out, "Drift: %s\n", orNone(o.Drift))
+
+	for _, mapping := range o.Mappings {
+		fmt.Fprintf(&out, "- %s → %s → %s\n", mapping.Agent, mapping.Provider, mapping.Team)
+	}
+	return out.String()
+}
+
+// orchMarkdown renders the execution backend for the Markdown briefing.
+func orchMarkdown(o Orch) string {
+	var out strings.Builder
+
+	switch {
+	case !o.Initialized:
+		return "Not initialized. Run `foundry orch init`.\n"
+	case o.Detail != "":
+		fmt.Fprintf(&out, "%s\n", o.Detail)
+		return out.String()
+	}
+
+	fmt.Fprintf(&out, "- Status: %s\n", o.Status)
+	if o.Version != "" {
+		fmt.Fprintf(&out, "- ORCH version: %s\n", o.Version)
+	}
+	fmt.Fprintf(&out, "- Teams synchronized: %d\n", o.Teams)
+	fmt.Fprintf(&out, "- Agents synchronized: %d\n", o.Agents)
+	fmt.Fprintf(&out, "- Drift: %s\n", orNone(o.Drift))
+
+	if len(o.Mappings) > 0 {
+		out.WriteString("\n### Execution Mapping\n\n")
+		for _, mapping := range o.Mappings {
+			fmt.Fprintf(&out, "- %s → %s → %s\n", mapping.Agent, mapping.Provider, mapping.Team)
+		}
+	}
 	return out.String()
 }
 

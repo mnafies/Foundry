@@ -10,6 +10,7 @@ import (
 
 	"github.com/mnafies/foundry/internal/doctor"
 	"github.com/mnafies/foundry/internal/exec"
+	"github.com/mnafies/foundry/internal/orchsync"
 	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/state"
@@ -29,6 +30,7 @@ type Status struct {
 	Tasks        state.Progress  `json:"tasks"`
 	Runtime      []runtime.Check `json:"runtime"`
 	Organization Organization    `json:"organization"`
+	Orch         OrchIntegration `json:"orch"`
 	Providers    []Tool          `json:"providers"`
 	Orchestrator Tool            `json:"orchestrator"`
 	LastRun      LastRun         `json:"last_run"`
@@ -49,6 +51,20 @@ type Organization struct {
 	Departments  int    `json:"departments"`
 	ReviewPolicy string `json:"review_policy,omitempty"`
 	Detail       string `json:"detail,omitempty"`
+}
+
+// OrchIntegration summarises the ORCH execution backend.
+//
+// Like the organization it is an optional extension: absence is a state, not a
+// fault. A corrupt integration is a fault and says so.
+type OrchIntegration struct {
+	Initialized bool   `json:"initialized"`
+	Healthy     bool   `json:"healthy"`
+	Status      string `json:"status"`
+	Teams       int    `json:"teams"`
+	Agents      int    `json:"agents"`
+	Drift       string `json:"drift"`
+	Detail      string `json:"detail,omitempty"`
 }
 
 // Project identifies the project and its position.
@@ -107,6 +123,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 	status := Status{
 		Runtime:      validation.Checks,
 		Organization: describeOrganization(ctx, rt, opts),
+		Orch:         describeOrch(ctx, rt, opts),
 		Providers:    detect(ctx, opts.Providers),
 		Orchestrator: first(detect(ctx, []doctor.Checker{opts.Orchestrator})),
 	}
@@ -129,6 +146,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 
 	status.Issues = issues(rt, validation, status.Providers)
 	status.Issues = append(status.Issues, organizationIssues(status.Organization)...)
+	status.Issues = append(status.Issues, orchIssues(status.Orch)...)
 	status.Ready = len(status.Issues) == 0
 	return status
 }
@@ -177,6 +195,45 @@ func reviewPolicy(required bool) string {
 		return "required"
 	}
 	return "optional"
+}
+
+// describeOrch summarises the ORCH integration for status.
+func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) OrchIntegration {
+	if rt == nil {
+		return OrchIntegration{}
+	}
+
+	service := orchsync.NewService(rt.Layout.Root, orchsync.Options{Exec: opts.Exec})
+	summary, err := service.Status(ctx, false)
+	if err != nil {
+		return OrchIntegration{Detail: err.Error()}
+	}
+	if !summary.Initialized {
+		return OrchIntegration{Status: summary.Status, Detail: "run: foundry orch init"}
+	}
+
+	return OrchIntegration{
+		Initialized: true,
+		Healthy:     summary.Status != orchsync.StatusInvalid,
+		Status:      summary.Status,
+		Teams:       summary.Teams,
+		Agents:      summary.Agents,
+		Drift:       summary.Drift,
+		Detail:      summary.Detail,
+	}
+}
+
+// orchIssues reports an integration that exists but is broken. An absent
+// integration is never an issue: ORCH is optional.
+func orchIssues(summary OrchIntegration) []string {
+	if summary.Initialized && !summary.Healthy {
+		detail := summary.Detail
+		if detail == "" {
+			detail = "orch integration is invalid"
+		}
+		return []string{"orch: " + detail}
+	}
+	return nil
 }
 
 // issues lists everything standing between this machine and useful work.

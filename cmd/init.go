@@ -70,6 +70,8 @@ behind.`,
 	flags.BoolVar(&opts.Force, "force", false, "generate into a non-empty directory, backing up replaced files")
 	flags.BoolVar(&opts.NoGit, "no-git", false, "skip Git initialization (reserved for a future release)")
 	flags.BoolVar(&opts.NoOrganization, "no-organization", false, "skip creating the AI organization")
+	flags.BoolVar(&opts.WithOrch, "with-orch", false, "wire the ORCH execution backend into the project")
+	flags.BoolVar(&opts.OrchAllowUnavailable, "orch-allow-unavailable", false, "record a degraded ORCH integration when ORCH is not installed")
 	flags.BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 
 	return initCmd
