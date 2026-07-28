@@ -1,0 +1,186 @@
+package healthcheck
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestCheckSucceedsOnHTTP200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer server.Close()
+
+	if err := Check(context.Background(), server.Client(), server.URL+Path); err != nil {
+		t.Errorf("Check() = %v, want nil", err)
+	}
+}
+
+func TestCheckFailsOnNon200(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable, http.StatusNotFound, http.StatusNoContent} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+
+			err := Check(context.Background(), server.Client(), server.URL+Path)
+
+			if !errors.Is(err, ErrUnhealthy) {
+				t.Fatalf("Check() error = %v, want ErrUnhealthy", err)
+			}
+			if !strings.Contains(err.Error(), http.StatusText(status)) && !strings.Contains(err.Error(), "HTTP") {
+				t.Errorf("error = %v, want it to report the status", err)
+			}
+		})
+	}
+}
+
+func TestCheckFailsWhenTheConnectionIsRefused(t *testing.T) {
+	// Start a server only to learn a port nothing is listening on, then close
+	// it: no fixed port is ever assumed.
+	server := httptest.NewServer(http.NewServeMux())
+	url := server.URL + Path
+	server.Close()
+
+	err := Check(context.Background(), &http.Client{Timeout: Timeout}, url)
+
+	if !errors.Is(err, ErrUnhealthy) {
+		t.Errorf("Check() error = %v, want ErrUnhealthy", err)
+	}
+}
+
+func TestCheckFailsOnTimeout(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+
+	client := &http.Client{Timeout: 50 * time.Millisecond}
+	start := time.Now()
+
+	err := Check(context.Background(), client, server.URL+Path)
+
+	if !errors.Is(err, ErrUnhealthy) {
+		t.Errorf("Check() error = %v, want ErrUnhealthy", err)
+	}
+	if elapsed := time.Since(start); elapsed > Timeout {
+		t.Errorf("Check() took %v, want it bounded by the client timeout", elapsed)
+	}
+}
+
+// trackingBody records whether the response body was closed.
+type trackingBody struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (b *trackingBody) Close() error {
+	b.closed.Store(true)
+	return nil
+}
+
+type stubTransport struct {
+	status int
+	body   *trackingBody
+}
+
+func (s *stubTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: s.status,
+		Body:       s.body,
+		Header:     make(http.Header),
+	}, nil
+}
+
+func TestCheckClosesTheResponseBody(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			body := &trackingBody{Reader: strings.NewReader(`{"status":"ok"}`)}
+			client := &http.Client{Transport: &stubTransport{status: status, body: body}}
+
+			_ = Check(context.Background(), client, "http://127.0.0.1:8080"+Path)
+
+			if !body.closed.Load() {
+				t.Error("the response body was not closed")
+			}
+		})
+	}
+}
+
+func TestURLDerivesFromThePort(t *testing.T) {
+	got, err := URL(9090)
+	if err != nil {
+		t.Fatalf("URL() error = %v", err)
+	}
+	if want := "http://127.0.0.1:9090/health"; got != want {
+		t.Errorf("URL() = %q, want %q", got, want)
+	}
+}
+
+// An ephemeral port cannot be probed from configuration alone, and saying so
+// is better than probing the wrong address.
+func TestURLRejectsAnEphemeralPort(t *testing.T) {
+	for _, port := range []int{0, -1} {
+		if _, err := URL(port); !errors.Is(err, ErrNotProbeable) {
+			t.Errorf("URL(%d) error = %v, want ErrNotProbeable", port, err)
+		}
+	}
+}
+
+func TestRunProbesTheConfiguredPort(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != Path {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	// httptest binds an OS-assigned port on the loopback address, which is
+	// exactly what Run expects to find.
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	lookup := func(key string) (string, bool) {
+		if key == "PORT" {
+			return strconv.Itoa(port), true
+		}
+		return "", false
+	}
+
+	if err := Run(context.Background(), lookup); err != nil {
+		t.Errorf("Run() = %v, want nil", err)
+	}
+}
+
+func TestRunFailsWhenNothingIsListening(t *testing.T) {
+	server := httptest.NewServer(http.NewServeMux())
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	server.Close()
+
+	lookup := func(key string) (string, bool) {
+		if key == "PORT" {
+			return strconv.Itoa(port), true
+		}
+		return "", false
+	}
+
+	if err := Run(context.Background(), lookup); !errors.Is(err, ErrUnhealthy) {
+		t.Errorf("Run() error = %v, want ErrUnhealthy", err)
+	}
+}

@@ -14,7 +14,10 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-info}"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:{{.Deployment.InternalPort}}/health"]
+      # The service binary probes itself, so no external HTTP client is
+      # needed in the runtime image. The probe targets the internal container
+      # port, never the published host port.
+      test: ["CMD", "/usr/local/bin/{{.Project.Slug}}", "healthcheck"]
       interval: 30s
       timeout: 3s
       start_period: 5s

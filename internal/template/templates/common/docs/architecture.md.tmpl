@@ -45,6 +45,24 @@ environment afterwards.
 ```
 
 It is the deployment contract{{if eq .Deployment.Type "docker-compose"}}, used by the container health check{{end}}. Keep it working.
+{{if eq .Deployment.Type "docker-compose"}}
+## Health checking
+
+The service binary probes itself:
+
+```sh
+{{.Project.Slug}}              # start the server
+{{.Project.Slug}} healthcheck  # probe a running instance, exit 0 when healthy
+```
+
+`internal/healthcheck` is the client; `internal/health` is the handler. They
+are separate packages on purpose — one serves the endpoint, the other calls it.
+
+The container health check runs `{{.Project.Slug}} healthcheck` in exec form,
+so the runtime image needs no HTTP client of its own and the check keeps
+working if the base image is ever made smaller. The probe derives its address
+from `PORT`, targets `127.0.0.1`, and accepts no external address.
+{{end}}
 
 ## Lifecycle
 

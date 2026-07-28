@@ -176,6 +176,7 @@ clone should carry the project's identity with it.
 - [ADR 0004: Embedded project templates](docs/adr/0004-embedded-project-templates.md)
 - [ADR 0005: Staged project generation](docs/adr/0005-staged-project-generation.md)
 - [ADR 0006: Generated project runtime](docs/adr/0006-generated-project-runtime.md)
+- [ADR 0007: Self-contained container health check](docs/adr/0007-self-contained-container-health-check.md)
 
 ## Development
 

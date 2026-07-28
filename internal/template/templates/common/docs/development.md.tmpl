@@ -28,6 +28,13 @@ make check   # everything the CI gate runs
 make build   # build ./bin/{{.Project.Slug}}
 ```
 
+The binary also probes a running instance, which is what the container health
+check uses:
+
+```sh
+go run ./cmd/api healthcheck   # exit 0 only when GET /health returns 200
+```
+
 Scripts are available directly:
 
 ```sh

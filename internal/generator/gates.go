@@ -13,6 +13,10 @@ import (
 	"github.com/mnafies/foundry/internal/template"
 )
 
+// checkComposeConfig names the Compose syntax gate. It is deliberately not
+// called "Docker" or "Docker runtime": nothing here proves a container runs.
+const checkComposeConfig = "Docker Compose config"
+
 // formatGenerated runs the real Go formatter over the staged project.
 //
 // Foundry does not implement its own formatter: generated code is formatted by
@@ -180,18 +184,25 @@ func checkGoToolchain(ctx context.Context, e exec.Executor, root string, result 
 // checkCompose validates the generated Compose file when Docker Compose is
 // available. Its absence is a skipped check: Docker is recommended for running
 // the project, never required to create it.
+//
+// This is syntax validation only. "docker compose config" parses a file
+// happily while the container it describes fails to start or never becomes
+// healthy — which is exactly how a health check depending on a missing tool
+// slips through. Runtime health is proven separately, by building and running
+// the image, in the generator's Docker integration test and in manual
+// validation. Generation itself stays fast.
 func checkCompose(ctx context.Context, e exec.Executor, root string, result *Result) {
 	if !dockerComposeAvailable(ctx, e) {
-		result.skip("Docker Compose", "docker compose is not available on this machine")
+		result.skip(checkComposeConfig, "docker compose is not available on this machine")
 		return
 	}
 
 	composeFile := projectPath(root, "docker-compose.yml")
 	if out, err := e.Output(ctx, "docker", "compose", "-f", composeFile, "config", "--quiet"); err != nil {
-		result.fail("Docker Compose", summarize(out, err))
+		result.fail(checkComposeConfig, summarize(out, err))
 		return
 	}
-	result.pass("Docker Compose", "configuration parses")
+	result.pass(checkComposeConfig, "syntax valid; container health checked separately")
 }
 
 // summarize turns tool output into a short, useful failure detail without

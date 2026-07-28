@@ -13,8 +13,14 @@ import (
 
 	"{{.Project.Module}}/internal/config"
 	"{{.Project.Module}}/internal/health"
+	"{{.Project.Module}}/internal/healthcheck"
 	"{{.Project.Module}}/internal/server"
 )
+
+// CommandHealthcheck probes a running instance instead of starting one. The
+// container health check invokes the service binary with this argument, which
+// is why the runtime image needs no HTTP client of its own.
+const CommandHealthcheck = "healthcheck"
 
 const (
 	// Service is the name this process reports as.
@@ -24,6 +30,24 @@ const (
 	// -ldflags "-X {{.Project.Module}}/internal/app.Version=v1.2.3".
 	Version = "dev"
 )
+
+// Execute dispatches the process's arguments.
+//
+// The binary serves two purposes: it runs the service, and it probes one. Both
+// live here rather than in main, so the whole command surface is testable.
+func Execute(ctx context.Context, args []string, out io.Writer, lookup config.LookupFunc) error {
+	if len(args) == 0 {
+		return Run(ctx, out, lookup)
+	}
+
+	switch args[0] {
+	case CommandHealthcheck:
+		return healthcheck.Run(ctx, lookup)
+	default:
+		return fmt.Errorf("unknown command %q (use %q, or no argument to start the server)",
+			args[0], CommandHealthcheck)
+	}
+}
 
 // Run starts the service and blocks until ctx is cancelled or the server
 // fails. Configuration is read through lookup, so tests supply their own

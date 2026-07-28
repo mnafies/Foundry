@@ -39,6 +39,10 @@ files:
     destination: internal/config/config.go
   - source: projects/go-api/internal/config/config_test.go.tmpl
     destination: internal/config/config_test.go
+  - source: projects/go-api/internal/healthcheck/healthcheck.go.tmpl
+    destination: internal/healthcheck/healthcheck.go
+  - source: projects/go-api/internal/healthcheck/healthcheck_test.go.tmpl
+    destination: internal/healthcheck/healthcheck_test.go
   - source: projects/go-api/internal/health/handler.go.tmpl
     destination: internal/health/handler.go
   - source: projects/go-api/internal/health/handler_test.go.tmpl

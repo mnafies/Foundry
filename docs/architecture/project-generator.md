@@ -224,6 +224,83 @@ detect anything itself.
 to a repository, so a `--no-git` project would fail its own `runtime validate`
 — and a flag that silently produces a broken project is worse than no flag.
 
+## Container health checking
+
+A generated container proves itself with the **service binary**, not with an
+external HTTP client:
+
+```yaml
+healthcheck:
+  test: ["CMD", "/usr/local/bin/<slug>", "healthcheck"]
+```
+
+### Why not curl
+
+A health check may only use tools the runtime image is guaranteed to contain,
+and a minimal image guarantees almost nothing. The first version of this
+template installed `curl` solely so the health check could run — which both
+contradicted the point of a minimal image and created a trap: the moment the
+base image is made smaller, or the package is dropped, the check starts failing
+against a service that is perfectly healthy.
+
+`docker compose config` does not catch this. It parses the file and reports
+success while the container it describes never becomes healthy. Syntax
+validation and runtime validation are different claims, and the generator now
+labels them as such.
+
+### The generated design
+
+The binary has two modes:
+
+```sh
+<slug>              # start the server
+<slug> healthcheck  # probe a running instance and exit
+```
+
+`internal/healthcheck` holds the client, separate from `internal/health`, which
+holds the handler. The dispatch lives in `internal/app.Execute`, not in `main`,
+so the whole command surface is testable.
+
+The probe:
+
+- uses only the standard library,
+- derives its address from the configured `PORT` and a fixed `127.0.0.1` host —
+  it accepts no external address, so it can never be aimed elsewhere,
+- times out in 2s, deliberately shorter than the container check's own 3s
+  timeout, so a hung server reports unhealthy rather than killing the check,
+- returns 0 only on HTTP 200; connection refused, timeout, and any other status
+  are non-zero,
+- always closes the response body, draining it under a size cap first,
+- reports the address and cause and nothing else — never configuration or
+  credential material.
+
+Both the Dockerfile `HEALTHCHECK` and the Compose check use **exec form**, so
+no shell is involved, and both target the internal container port rather than
+the published host port.
+
+### Runtime image
+
+`alpine:3.20`, non-root (uid 10001), carrying the static binary and
+`ca-certificates` — no source, no toolchain, no HTTP client installed for the
+health check. The CA bundle is kept because outbound HTTPS is a near-certain
+future requirement; the health check itself is plain HTTP over loopback and
+needs no certificates. Alpine's BusyBox does happen to provide `wget`, but
+nothing generated depends on it — which is the property that matters, and is
+what lets the base image be swapped for distroless or scratch without touching
+the health check.
+
+### Two levels of Docker validation
+
+| Level | When | What it proves |
+| --- | --- | --- |
+| `docker compose config` | every generation, if Docker is present | the Compose file parses |
+| build + run + poll health | opt-in integration test and manual validation | the image builds, the container starts, reaches `healthy`, and serves the payload |
+
+The first is cheap and runs during generation; when Docker is absent it is
+reported as **skipped**, never as passed. The second builds an image and runs a
+container, so it is opt-in via `FOUNDRY_DOCKER_TEST=1` and skips loudly
+otherwise — keeping ordinary generation and the ordinary test suite fast.
+
 ## Security boundaries
 
 - **Path traversal**: manifest destinations, project names, `--directory` and

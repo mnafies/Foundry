@@ -19,12 +19,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 
 FROM alpine:3.20 AS runtime
 
-# curl is present for the health check only.
-RUN apk add --no-cache ca-certificates curl \
+# ca-certificates only. The health check is the service binary itself, so no
+# external HTTP client is installed here: a health check that depends on a
+# package someone may drop is a health check that will eventually lie.
+RUN apk add --no-cache ca-certificates \
 	&& adduser -D -u 10001 -h /nonexistent -s /sbin/nologin app
 
 # The runtime image carries the binary and nothing else — no source, no
-# toolchain, no shell history.
+# toolchain, no build cache.
 COPY --from=build /out/{{.Project.Slug}} /usr/local/bin/{{.Project.Slug}}
 
 USER app
@@ -36,7 +38,9 @@ ENV APP_ENV=production \
 
 EXPOSE {{.Deployment.InternalPort}}
 
+# Exec form: no shell is involved, and the binary probes the port it was
+# configured with rather than a hardcoded one.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-	CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
+	CMD ["/usr/local/bin/{{.Project.Slug}}", "healthcheck"]
 
-ENTRYPOINT ["{{.Project.Slug}}"]
+ENTRYPOINT ["/usr/local/bin/{{.Project.Slug}}"]
