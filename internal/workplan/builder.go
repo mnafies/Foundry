@@ -177,6 +177,14 @@ func (s *Service) Create(ctx context.Context, opts CreateOptions) (Plan, error) 
 	return p, nil
 }
 
+// summarize counts each task exactly once, on two independent axes: its
+// lifecycle status (Ready/Blocked) and whether it has an assignee at all
+// (Assigned/Unassigned, and the relationship count TaskAgentAssignments).
+// Assigned is derived from Task.Assignment.AgentIDs directly — never from
+// status — so it means what the documented semantics promise ("a task with
+// at least one assignee"), regardless of which status an assigned task
+// happens to be in. A reviewer, a wave placement, or an ORCH mapping is
+// never counted here: only an actual assignee is an assignment.
 func summarize(scope []task.Task) Summary {
 	summary := Summary{TotalTasks: len(scope)}
 	for _, t := range scope {
@@ -185,12 +193,15 @@ func summarize(scope []task.Task) Summary {
 			summary.Ready++
 		case task.StatusBlocked:
 			summary.Blocked++
-		case task.StatusAssigned, task.StatusInProgress, task.StatusInReview:
-			summary.Assigned++
 		}
-		if len(t.Assignment.AgentIDs) == 0 {
+
+		if len(t.Assignment.AgentIDs) > 0 {
+			summary.Assigned++
+			summary.TaskAgentAssignments += len(t.Assignment.AgentIDs)
+		} else {
 			summary.Unassigned++
 		}
+
 		if t.Review.Required {
 			summary.ReviewTasks++
 		}

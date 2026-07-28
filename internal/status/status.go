@@ -62,10 +62,20 @@ type OrchIntegration struct {
 	Initialized bool   `json:"initialized"`
 	Healthy     bool   `json:"healthy"`
 	Status      string `json:"status"`
-	Teams       int    `json:"teams"`
-	Agents      int    `json:"agents"`
-	Drift       string `json:"drift"`
-	Detail      string `json:"detail,omitempty"`
+
+	// InstalledVersion is the ORCH version detected on this host right now
+	// (the same detection "foundry doctor" and the Orchestrator tool entry
+	// use). SyncedVersion is the version this integration was last
+	// synchronized against, recorded in state at sync time. The two are
+	// reported separately and never conflated: an installed upgrade does not
+	// retroactively change what was actually synced.
+	InstalledVersion string `json:"installed_version,omitempty"`
+	SyncedVersion    string `json:"synced_version,omitempty"`
+
+	Teams  int    `json:"teams"`
+	Agents int    `json:"agents"`
+	Drift  string `json:"drift"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // Project identifies the project and its position.
@@ -121,13 +131,18 @@ func (o Options) resolved() Options {
 func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.ValidationReport, opts Options) Status {
 	opts = opts.resolved()
 
+	// The orchestrator tool check already detects the ORCH binary actually
+	// installed on this host; describeOrch reuses that result as the
+	// integration's "installed version" rather than probing a second time.
+	orchestrator := first(detect(ctx, []doctor.Checker{opts.Orchestrator}))
+
 	status := Status{
 		Runtime:      validation.Checks,
 		Organization: describeOrganization(ctx, rt, opts),
-		Orch:         describeOrch(ctx, rt, opts),
+		Orch:         describeOrch(ctx, rt, opts, orchestrator.Version),
 		Work:         describeWork(rt),
 		Providers:    detect(ctx, opts.Providers),
-		Orchestrator: first(detect(ctx, []doctor.Checker{opts.Orchestrator})),
+		Orchestrator: orchestrator,
 	}
 
 	if rt != nil {
@@ -147,7 +162,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		if status.Work.Initialized && status.Work.Healthy {
 			status.Tasks.TotalTasks = status.Work.TotalTasks
 			status.Tasks.CompletedTasks = status.Work.Completed
-			status.Tasks.ActiveTasks = status.Work.InProgress
+			status.Tasks.ActiveTasks = status.Work.ActiveCount()
 			status.Tasks.BlockedTasks = status.Work.Blocked
 		}
 		status.LastRun = LastRun{ID: rt.State.LastRun.ID, Status: rt.State.LastRun.Status}
@@ -210,7 +225,12 @@ func reviewPolicy(required bool) string {
 }
 
 // describeOrch summarises the ORCH integration for status.
-func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) OrchIntegration {
+// describeOrch summarises the project's ORCH integration for status.
+// installedVersion is the already-detected currently-installed ORCH
+// version (from the Orchestrator tool check in Build), passed in rather
+// than re-probed here — reading status must not spawn a second "orch
+// --version" call to answer a question Build already asked.
+func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options, installedVersion string) OrchIntegration {
 	if rt == nil {
 		return OrchIntegration{}
 	}
@@ -225,13 +245,15 @@ func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) OrchIn
 	}
 
 	return OrchIntegration{
-		Initialized: true,
-		Healthy:     summary.Status != orchsync.StatusInvalid,
-		Status:      summary.Status,
-		Teams:       summary.Teams,
-		Agents:      summary.Agents,
-		Drift:       summary.Drift,
-		Detail:      summary.Detail,
+		Initialized:      true,
+		Healthy:          summary.Status != orchsync.StatusInvalid,
+		Status:           summary.Status,
+		InstalledVersion: installedVersion,
+		SyncedVersion:    summary.OrchVersion,
+		Teams:            summary.Teams,
+		Agents:           summary.Agents,
+		Drift:            summary.Drift,
+		Detail:           summary.Detail,
 	}
 }
 

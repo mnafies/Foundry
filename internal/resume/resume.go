@@ -123,14 +123,23 @@ type TeamMember struct {
 
 // Orch is the execution backend a session can drive.
 type Orch struct {
-	Initialized bool          `json:"initialized"`
-	Status      string        `json:"status"`
-	Version     string        `json:"orch_version,omitempty"`
-	Teams       int           `json:"teams_synchronized"`
-	Agents      int           `json:"agents_synchronized"`
-	Drift       string        `json:"drift"`
-	Mappings    []OrchMapping `json:"execution_mapping,omitempty"`
-	Detail      string        `json:"detail,omitempty"`
+	Initialized bool   `json:"initialized"`
+	Status      string `json:"status"`
+
+	// InstalledVersion is the ORCH version currently detected on this host;
+	// SyncedVersion is the version this integration was last synchronized
+	// against. The two are reported separately and never conflated — an
+	// installed upgrade does not retroactively change what was actually
+	// synced, and a session must be able to tell "what's here" from "what we
+	// last talked to" at a glance.
+	InstalledVersion string `json:"installed_orch_version,omitempty"`
+	SyncedVersion    string `json:"synced_orch_version,omitempty"`
+
+	Teams    int           `json:"teams_synchronized"`
+	Agents   int           `json:"agents_synchronized"`
+	Drift    string        `json:"drift"`
+	Mappings []OrchMapping `json:"execution_mapping,omitempty"`
+	Detail   string        `json:"detail,omitempty"`
 }
 
 // OrchMapping is one Foundry agent's execution route.
@@ -206,7 +215,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Lessons:      items(entries[memory.Lesson]),
 		Rules:        constitution.Rules(rt.Constitution, MaxRules),
 		Organization: describeOrganization(ctx, rt, opts),
-		Orch:         describeOrch(ctx, rt, opts),
+		Orch:         describeOrch(ctx, rt, opts, current.Orchestrator.Version),
 		Work:         work,
 		Runtime: Runtime{
 			Providers:    current.Providers,
@@ -274,7 +283,12 @@ func describeOrganization(ctx context.Context, rt *runtime.Runtime, opts Options
 //
 // A malformed integration refuses to be summarised: a briefing that claims an
 // execution backend it cannot read would send a session to the wrong place.
-func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) Orch {
+// describeOrch gathers the ORCH integration for a briefing. installedVersion
+// is the already-detected currently-installed ORCH version (from the
+// Orchestrator tool check status.Build already performed), passed in rather
+// than re-probed here — assembling a briefing must not spawn a second "orch
+// --version" call to answer a question already asked.
+func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options, installedVersion string) Orch {
 	service := orchsync.NewService(rt.Layout.Root, orchsync.Options{Exec: opts.Exec})
 
 	summary, err := service.Status(ctx, false)
@@ -290,12 +304,13 @@ func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) Orch {
 	}
 
 	out := Orch{
-		Initialized: true,
-		Status:      summary.Status,
-		Version:     summary.OrchVersion,
-		Teams:       summary.Teams,
-		Agents:      summary.Agents,
-		Drift:       summary.Drift,
+		Initialized:      true,
+		Status:           summary.Status,
+		InstalledVersion: installedVersion,
+		SyncedVersion:    summary.OrchVersion,
+		Teams:            summary.Teams,
+		Agents:           summary.Agents,
+		Drift:            summary.Drift,
 	}
 
 	mappings, err := service.Repository().LoadMappings()

@@ -45,7 +45,7 @@ func RenderTerminal(p Plan, goalTitle string, names AgentNames) string {
 	section(&out, "Summary")
 	fmt.Fprintf(&out, "%d Tasks\n", p.Summary.TotalTasks)
 	fmt.Fprintf(&out, "%d Waves\n", len(p.Waves))
-	fmt.Fprintf(&out, "%d Assigned\n", p.Summary.Assigned+countAssignedInWaves(p))
+	fmt.Fprintf(&out, "%d Assigned\n", p.Summary.Assigned)
 	fmt.Fprintf(&out, "%d Unassigned\n", p.Summary.Unassigned)
 	fmt.Fprintf(&out, "%d Conflicts\n", len(p.Conflicts))
 
@@ -69,18 +69,6 @@ func RenderTerminal(p Plan, goalTitle string, names AgentNames) string {
 		out.WriteString("Plan Invalid\n")
 	}
 	return out.String()
-}
-
-func countAssignedInWaves(p Plan) int {
-	var n int
-	for _, wave := range p.Waves {
-		for _, t := range wave.Tasks {
-			if len(t.AssignedAgents) > 0 {
-				n++
-			}
-		}
-	}
-	return n
 }
 
 // RenderMarkdown renders a plan as a human execution briefing.
@@ -113,6 +101,7 @@ func RenderMarkdown(p Plan, goalTitle string, names AgentNames) string {
 	out.WriteString("## Summary\n\n")
 	fmt.Fprintf(&out, "- Tasks: %d\n", p.Summary.TotalTasks)
 	fmt.Fprintf(&out, "- Waves: %d\n", len(p.Waves))
+	fmt.Fprintf(&out, "- Assigned: %d\n", p.Summary.Assigned)
 	fmt.Fprintf(&out, "- Unassigned: %d\n", p.Summary.Unassigned)
 	fmt.Fprintf(&out, "- Conflicts: %d\n", len(p.Conflicts))
 

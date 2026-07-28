@@ -171,7 +171,8 @@ func (p *Printer) OrchStatus(summary orchsync.StatusSummary) {
 	}
 	p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
 	p.field("Status", summary.Status)
-	p.field("ORCH Version", orNone(summary.OrchVersion))
+	p.field("Last Synchronized ORCH Version", orNone(summary.OrchVersion))
+	p.field("Installed ORCH Version", installedVersionLabel(summary.InstalledVersion))
 	p.field("Workspace", summary.Workspace)
 	p.field("Direction", "Foundry → ORCH")
 
@@ -307,6 +308,17 @@ func (p *Printer) OrchValidation(report orchsync.ValidationReport) {
 func orNone(value string) string {
 	if value == "" {
 		return "none"
+	}
+	return value
+}
+
+// installedVersionLabel renders the currently-detected ORCH version, or an
+// explicit "unavailable" — distinct from "none" — when detection was not
+// attempted or did not succeed, so it never reads like the synchronized
+// version repeated by omission.
+func installedVersionLabel(value string) string {
+	if value == "" {
+		return "unavailable"
 	}
 	return value
 }

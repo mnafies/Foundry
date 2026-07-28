@@ -173,6 +173,10 @@ func (p *Printer) orchIntegration(orch status.OrchIntegration) {
 	}
 
 	p.field("Status", orch.Status)
+	p.field("Installed ORCH Version", installedVersionLabel(orch.InstalledVersion))
+	if orch.SyncedVersion != "" {
+		p.field("Last Synchronized ORCH Version", orch.SyncedVersion)
+	}
 	p.field("Teams", itoa(orch.Teams))
 	p.field("Agents", itoa(orch.Agents))
 	p.field("Drift", orch.Drift)
@@ -197,6 +201,7 @@ func (p *Printer) work(w status.Work) {
 	p.field("Goals", itoa(w.ActiveGoals)+" active")
 	p.field("Tasks", itoa(w.TotalTasks)+" total")
 	p.field("Ready", itoa(w.Ready))
+	p.field("Assigned", itoa(w.Assigned))
 	p.field("In Progress", itoa(w.InProgress))
 	p.field("Blocked", itoa(w.Blocked))
 	p.field("In Review", itoa(w.InReview))

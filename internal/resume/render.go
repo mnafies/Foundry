@@ -178,8 +178,9 @@ func orchLines(o Orch) string {
 	}
 
 	fmt.Fprintf(&out, "Status: %s\n", o.Status)
-	if o.Version != "" {
-		fmt.Fprintf(&out, "ORCH version: %s\n", o.Version)
+	fmt.Fprintf(&out, "Installed ORCH version: %s\n", installedVersionLabel(o.InstalledVersion))
+	if o.SyncedVersion != "" {
+		fmt.Fprintf(&out, "Last synchronized ORCH version: %s\n", o.SyncedVersion)
 	}
 	fmt.Fprintf(&out, "Teams synchronized: %d\n", o.Teams)
 	fmt.Fprintf(&out, "Agents synchronized: %d\n", o.Agents)
@@ -204,8 +205,9 @@ func orchMarkdown(o Orch) string {
 	}
 
 	fmt.Fprintf(&out, "- Status: %s\n", o.Status)
-	if o.Version != "" {
-		fmt.Fprintf(&out, "- ORCH version: %s\n", o.Version)
+	fmt.Fprintf(&out, "- Installed ORCH version: %s\n", installedVersionLabel(o.InstalledVersion))
+	if o.SyncedVersion != "" {
+		fmt.Fprintf(&out, "- Last synchronized ORCH version: %s\n", o.SyncedVersion)
 	}
 	fmt.Fprintf(&out, "- Teams synchronized: %d\n", o.Teams)
 	fmt.Fprintf(&out, "- Agents synchronized: %d\n", o.Agents)
@@ -340,6 +342,17 @@ func singleLine(text string) string {
 func orNone(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "unknown"
+	}
+	return value
+}
+
+// installedVersionLabel renders the currently-detected ORCH version, or an
+// explicit "unavailable" — distinct from "unknown" — when detection was not
+// attempted or did not succeed, so it never reads as if the synchronized
+// version were repeated by omission.
+func installedVersionLabel(value string) string {
+	if value == "" {
+		return "unavailable"
 	}
 	return value
 }
