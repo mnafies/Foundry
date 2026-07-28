@@ -110,6 +110,9 @@ func (p *Printer) Status(s status.Status) {
 	p.heading("Work")
 	p.work(s.Work)
 
+	p.heading("Execution")
+	p.execution(s.Execution)
+
 	p.heading("Providers")
 	p.tools(s.Providers)
 
@@ -209,6 +212,33 @@ func (p *Printer) work(w status.Work) {
 	if w.LatestPlanID != "" {
 		p.field("Latest Plan", w.LatestPlanID)
 		p.field("Plan Status", w.PlanStatus)
+	}
+}
+
+// execution renders the status view of controlled provider runs.
+func (p *Printer) execution(e status.Execution) {
+	switch {
+	case !e.Initialized:
+		p.line("%s %s", p.paint(symbolWarn, colorYellow), "No runs")
+		p.line("Run: foundry run prepare <task>")
+		return
+	case !e.Healthy:
+		p.line("%s %s", p.paint(symbolMissing, colorRed), "Invalid")
+		if e.Detail != "" {
+			p.line("%s", p.dim(e.Detail))
+		}
+	default:
+		p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
+	}
+
+	p.field("Runs", itoa(e.Total)+" total")
+	p.field("Prepared", itoa(e.Prepared))
+	p.field("Running", itoa(e.Running))
+	p.field("Succeeded", itoa(e.Succeeded))
+	p.field("Failed", itoa(e.Failed))
+	if e.LatestRunID != "" {
+		p.field("Latest Run", e.LatestRunID)
+		p.field("Latest Status", e.LatestStatus)
 	}
 }
 

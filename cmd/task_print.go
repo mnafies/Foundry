@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
 )
 
@@ -49,7 +50,7 @@ func printTaskList(cmd *cobra.Command, tasks []task.Task) {
 	tw.Flush()
 }
 
-func printTaskDetail(cmd *cobra.Command, result task.ShowResult) {
+func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run) {
 	out := cmd.OutOrStdout()
 	t := result.Task
 	fmt.Fprintf(out, "%s (%s)\n", t.Title, t.ID)
@@ -115,6 +116,22 @@ func printTaskDetail(cmd *cobra.Command, result task.ShowResult) {
 	fmt.Fprintf(out, "\nReady to start: %v\n", result.Ready)
 	for _, reason := range result.Reasons {
 		fmt.Fprintf(out, "- %s\n", reason)
+	}
+
+	if len(runs) > 0 {
+		latest := runs[0]
+		var active *run.Run
+		for i := range runs {
+			if runs[i].Status.Active() {
+				active = &runs[i]
+				break
+			}
+		}
+		fmt.Fprintln(out, "\nRuns:")
+		fmt.Fprintf(out, "- Latest: %s (%s)\n", latest.ID, latest.Status)
+		if active != nil {
+			fmt.Fprintf(out, "- Active: %s (%s)\n", active.ID, active.Status)
+		}
 	}
 }
 
