@@ -142,6 +142,14 @@ type RuntimeSpec struct {
 	// organization. It is on by default: a project that manages AI engineers
 	// should start with somewhere to put them.
 	Organization bool `json:"organization"`
+
+	// Orch reports whether the ORCH execution backend is wired in. Off by
+	// default: generation must not require an orchestrator.
+	Orch bool `json:"orch"`
+
+	// OrchAllowUnavailable records a degraded integration rather than failing
+	// when ORCH is absent.
+	OrchAllowUnavailable bool `json:"orch_allow_unavailable"`
 }
 
 // GitSpec describes repository initialization.
@@ -178,6 +186,12 @@ func BuildSpecification(opts Options) (Specification, error) {
 	}
 	if err := checkCompatibility(stack, deployment); err != nil {
 		return Specification{}, err
+	}
+	// An ORCH integration has nothing to synchronise without an organization.
+	if opts.WithOrch && opts.NoOrganization {
+		return Specification{}, fmt.Errorf(
+			"%w: --with-orch needs an organization to synchronize; drop --no-organization",
+			ErrIncompatibleOptions)
 	}
 
 	// Git is required: the Foundry runtime anchors a project to a repository,
@@ -217,8 +231,14 @@ func BuildSpecification(opts Options) (Specification, error) {
 		},
 		Stack:      stackSpec(stack),
 		Deployment: deploymentSpec(deployment, names),
-		Runtime:    RuntimeSpec{Provider: provider, Orchestrator: orchestrator, Organization: !opts.NoOrganization},
-		Git:        GitSpec{Enabled: true, DefaultBranch: DefaultBranch},
+		Runtime: RuntimeSpec{
+			Provider:             provider,
+			Orchestrator:         orchestrator,
+			Organization:         !opts.NoOrganization,
+			Orch:                 opts.WithOrch,
+			OrchAllowUnavailable: opts.OrchAllowUnavailable,
+		},
+		Git: GitSpec{Enabled: true, DefaultBranch: DefaultBranch},
 	}, nil
 }
 

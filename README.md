@@ -101,6 +101,47 @@ All org commands support `--json`.
 
 See [docs/architecture/ai-organization.md](docs/architecture/ai-organization.md).
 
+### Manage the ORCH execution backend
+
+```sh
+foundry orch init                # wire ORCH into this project
+foundry orch plan                # see what synchronizing would do
+foundry orch sync --approve      # apply the plan
+foundry orch diff                # show drift between Foundry and ORCH
+foundry orch status               # summarize the integration
+foundry orch validate             # check it is consistent
+foundry orch agents                # Foundry agent → ORCH agent mapping
+foundry orch teams                 # Foundry department → ORCH team mapping
+```
+
+Foundry manages ORCH as an execution backend; the AI organization is
+authoritative. Synchronization runs one way, **Foundry → ORCH**: changes made
+directly in ORCH are reported as drift by `foundry orch diff` and are never
+imported back into `.foundry`.
+
+**Planning is separate from applying.** `plan` computes a deterministic set of
+operations and stores them; nothing is written to ORCH until `sync --approve`.
+A plan whose fingerprint no longer matches the organization, or that is more
+than 24 hours old, is refused — re-plan instead. `sync --dry-run` rehearses
+without touching ORCH.
+
+**Provider mapping** (verified against ORCH 1.0.31): `claude`, `codex` and
+`shell` map to ORCH adapters of the same name. `gemini` has no ORCH adapter —
+an agent on Gemini is reported as a plan conflict with guidance to reassign
+it, never silently substituted.
+
+**Nothing is ever deleted.** Terminated agents are disabled in ORCH, not
+removed; entities ORCH holds that Foundry did not create are reported and left
+alone. This release establishes structure only — it does not run tasks or
+invoke providers.
+
+Generated projects skip ORCH by default; pass `--with-orch` to `foundry init`
+to wire it in (and `--orch-allow-unavailable` if ORCH is not installed yet).
+
+All orch commands support `--json`.
+
+See [docs/architecture/orch-adapter.md](docs/architecture/orch-adapter.md).
+
 ### Inspect the machine
 
 ```bash
@@ -213,6 +254,7 @@ clone should carry the project's identity with it.
 - [Runtime architecture](docs/architecture/runtime.md)
 - [Project generator](docs/architecture/project-generator.md)
 - [AI organization](docs/architecture/ai-organization.md)
+- [ORCH adapter](docs/architecture/orch-adapter.md)
 - [ADR 0001: Project-local runtime](docs/adr/0001-project-local-runtime.md)
 - [ADR 0002: YAML state store](docs/adr/0002-yaml-state-store.md)
 - [ADR 0003: Human-editable constitution](docs/adr/0003-human-editable-constitution.md)
@@ -223,6 +265,9 @@ clone should carry the project's identity with it.
 - [ADR 0008: Project-local AI organization](docs/adr/0008-project-local-ai-organization.md)
 - [ADR 0009: Role catalog and agent files](docs/adr/0009-role-catalog-and-agent-files.md)
 - [ADR 0010: Non-destructive agent termination](docs/adr/0010-non-destructive-agent-termination.md)
+- [ADR 0011: Foundry authoritative over ORCH sync](docs/adr/0011-foundry-authoritative-orch-sync.md)
+- [ADR 0012: Plan before ORCH mutation](docs/adr/0012-plan-before-orch-mutation.md)
+- [ADR 0013: Non-destructive ORCH drift policy](docs/adr/0013-non-destructive-orch-drift-policy.md)
 
 ## Development
 

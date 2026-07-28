@@ -104,6 +104,9 @@ func (p *Printer) Status(s status.Status) {
 	p.heading("Organization")
 	p.organization(s.Organization)
 
+	p.heading("ORCH Integration")
+	p.orchIntegration(s.Orch)
+
 	p.heading("Providers")
 	p.tools(s.Providers)
 
@@ -148,6 +151,28 @@ func (p *Printer) organization(org status.Organization) {
 	p.field("Agents", itoa(org.Agents)+" active")
 	p.field("Departments", itoa(org.Departments))
 	p.field("Review Policy", org.ReviewPolicy)
+}
+
+// orchIntegration renders the status view of the ORCH execution backend.
+func (p *Printer) orchIntegration(orch status.OrchIntegration) {
+	switch {
+	case !orch.Initialized:
+		p.line("%s %s", p.paint(symbolWarn, colorYellow), "Not initialized")
+		p.line("Run: foundry orch init")
+		return
+	case !orch.Healthy:
+		p.line("%s %s", p.paint(symbolMissing, colorRed), "Invalid")
+		if orch.Detail != "" {
+			p.line("%s", p.dim(orch.Detail))
+		}
+	default:
+		p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
+	}
+
+	p.field("Status", orch.Status)
+	p.field("Teams", itoa(orch.Teams))
+	p.field("Agents", itoa(orch.Agents))
+	p.field("Drift", orch.Drift)
 }
 
 func (p *Printer) tools(tools []status.Tool) {

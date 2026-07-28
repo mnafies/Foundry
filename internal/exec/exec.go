@@ -123,11 +123,36 @@ func WithTimeout(e Executor, d time.Duration) Executor {
 }
 
 func (s systemExecutor) withTimeout(d time.Duration) Executor {
-	return systemExecutor{timeout: d}
+	s.timeout = d
+	return s
+}
+
+// InDir returns an executor that runs commands in dir.
+//
+// Some tools resolve their state from the working directory rather than from a
+// flag — ORCH finds its workspace that way — so running them correctly means
+// controlling where they run, not building a path into an argument.
+//
+// Executors Foundry does not own are returned unchanged, so injected fakes are
+// unaffected.
+func InDir(e Executor, dir string) Executor {
+	if setter, ok := e.(interface{ inDir(string) Executor }); ok && dir != "" {
+		return setter.inDir(dir)
+	}
+	return e
+}
+
+func (s systemExecutor) inDir(dir string) Executor {
+	s.dir = dir
+	return s
 }
 
 type systemExecutor struct {
 	timeout time.Duration
+
+	// dir is the working directory commands run in. Empty means the process's
+	// own directory.
+	dir string
 }
 
 func (s systemExecutor) LookPath(name string) (string, error) {
@@ -165,6 +190,7 @@ func (s systemExecutor) Output(ctx context.Context, name string, args ...string)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = s.dir
 	// Give a killed process a moment to die on its own before it is signalled,
 	// so partial output is flushed rather than lost.
 	cmd.WaitDelay = time.Second

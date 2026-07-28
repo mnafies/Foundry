@@ -7,6 +7,7 @@ import (
 
 	"github.com/mnafies/foundry/internal/constitution"
 	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/orchsync"
 	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/project"
 	"github.com/mnafies/foundry/internal/runtime"
@@ -40,7 +41,29 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 	if err := initializeOrganization(ctx, root, spec, opts); err != nil {
 		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
 	}
+	if err := initializeOrch(ctx, root, spec, opts); err != nil {
+		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
+	}
 	return nil
+}
+
+// initializeOrch wires the ORCH execution backend into a generated project.
+//
+// It records the integration and prepares the workspace, but never
+// synchronises: staffing decisions and the first sync belong to the project's
+// owner, not to generation.
+func initializeOrch(ctx context.Context, root string, spec Specification, opts Options) error {
+	if !spec.Runtime.Orch {
+		return nil
+	}
+
+	service := orchsync.NewService(root, orchsync.Options{
+		Clock: opts.clock(), IDs: opts.ids(), Exec: opts.executor(),
+	})
+	_, err := service.Init(ctx, orchsync.InitOptions{
+		AllowUnavailable: spec.Runtime.OrchAllowUnavailable,
+	})
+	return err
 }
 
 // initializeOrganization founds the generated project's AI organization,

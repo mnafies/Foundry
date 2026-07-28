@@ -50,6 +50,15 @@ type Options struct {
 	// NoGit is refused for this release: the runtime requires a repository.
 	NoGit bool
 
+	// WithOrch wires the ORCH execution backend into the generated project.
+	// It is off by default: generation should not require an orchestrator to
+	// be installed, and wiring one is a decision the project's owner makes.
+	WithOrch bool
+
+	// OrchAllowUnavailable records a degraded ORCH integration when ORCH is
+	// not installed, instead of failing generation.
+	OrchAllowUnavailable bool
+
 	// NoOrganization skips creating the project's AI organization. The
 	// project still works; "foundry org" commands stay unavailable until
 	// "foundry org init" is run by hand.

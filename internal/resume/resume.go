@@ -15,6 +15,7 @@ import (
 	"github.com/mnafies/foundry/internal/exec"
 	"github.com/mnafies/foundry/internal/git"
 	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/orchsync"
 	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/status"
@@ -66,6 +67,7 @@ type Briefing struct {
 	Lessons      []Item       `json:"lessons"`
 	Rules        []string     `json:"operational_rules"`
 	Organization Organization `json:"organization"`
+	Orch         Orch         `json:"orch"`
 	Runtime      Runtime      `json:"runtime"`
 	NextStep     string       `json:"recommended_next_action"`
 }
@@ -116,6 +118,25 @@ type TeamMember struct {
 	Provider   string `json:"provider"`
 	Manager    string `json:"manager,omitempty"`
 	Department string `json:"department,omitempty"`
+}
+
+// Orch is the execution backend a session can drive.
+type Orch struct {
+	Initialized bool          `json:"initialized"`
+	Status      string        `json:"status"`
+	Version     string        `json:"orch_version,omitempty"`
+	Teams       int           `json:"teams_synchronized"`
+	Agents      int           `json:"agents_synchronized"`
+	Drift       string        `json:"drift"`
+	Mappings    []OrchMapping `json:"execution_mapping,omitempty"`
+	Detail      string        `json:"detail,omitempty"`
+}
+
+// OrchMapping is one Foundry agent's execution route.
+type OrchMapping struct {
+	Agent    string `json:"agent"`
+	Provider string `json:"provider"`
+	Team     string `json:"team"`
 }
 
 // Runtime reports the engines available to the session.
@@ -183,6 +204,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Lessons:      items(entries[memory.Lesson]),
 		Rules:        constitution.Rules(rt.Constitution, MaxRules),
 		Organization: describeOrganization(ctx, rt, opts),
+		Orch:         describeOrch(ctx, rt, opts),
 		Runtime: Runtime{
 			Providers:    current.Providers,
 			Orchestrator: current.Orchestrator,
@@ -242,6 +264,50 @@ func describeOrganization(ctx context.Context, rt *runtime.Runtime, opts Options
 		out.Team = append(out.Team, member)
 	}
 	out.ActiveAgents = len(out.Team)
+	return out
+}
+
+// describeOrch gathers the ORCH integration for a briefing.
+//
+// A malformed integration refuses to be summarised: a briefing that claims an
+// execution backend it cannot read would send a session to the wrong place.
+func describeOrch(ctx context.Context, rt *runtime.Runtime, opts Options) Orch {
+	service := orchsync.NewService(rt.Layout.Root, orchsync.Options{Exec: opts.Exec})
+
+	summary, err := service.Status(ctx, false)
+	if err != nil {
+		return Orch{Detail: "orch integration could not be read: " + err.Error()}
+	}
+	if !summary.Initialized {
+		return Orch{}
+	}
+	if summary.Status == orchsync.StatusInvalid {
+		return Orch{Initialized: true, Status: summary.Status,
+			Detail: "orch integration is invalid: " + summary.Detail}
+	}
+
+	out := Orch{
+		Initialized: true,
+		Status:      summary.Status,
+		Version:     summary.OrchVersion,
+		Teams:       summary.Teams,
+		Agents:      summary.Agents,
+		Drift:       summary.Drift,
+	}
+
+	mappings, err := service.Repository().LoadMappings()
+	if err != nil {
+		return Orch{Initialized: true, Status: summary.Status,
+			Detail: "orch mappings could not be read: " + err.Error()}
+	}
+	for _, mapping := range mappings.Agents {
+		if mapping.SyncStatus != orchsync.MappingSynced {
+			continue
+		}
+		out.Mappings = append(out.Mappings, OrchMapping{
+			Agent: mapping.OrchAgentName, Provider: mapping.Provider, Team: mapping.Team,
+		})
+	}
 	return out
 }
 
