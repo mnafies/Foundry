@@ -145,7 +145,10 @@ func requiredTools(ctx context.Context, e exec.Executor, spec Specification) err
 		checkers = append(checkers, doctor.NewGoChecker(e))
 	}
 
-	report := doctor.NewRunner(checkers).Run(ctx)
+	probeCtx, cancel := context.WithTimeout(ctx, ToolCheckTimeout)
+	defer cancel()
+
+	report := doctor.NewRunner(checkers).Run(probeCtx)
 	for _, section := range report.Sections {
 		for _, result := range section.Results {
 			if !result.Found {
@@ -163,6 +166,6 @@ func dockerComposeAvailable(ctx context.Context, e exec.Executor) bool {
 	if _, err := e.LookPath("docker"); err != nil {
 		return false
 	}
-	_, err := e.Output(ctx, "docker", "compose", "version")
+	_, err := runStage(ctx, e, ToolCheckTimeout, "docker", "compose", "version")
 	return err == nil
 }

@@ -10,6 +10,7 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -18,12 +19,81 @@ import (
 	"github.com/mnafies/foundry/internal/version"
 )
 
-// ErrNotFound reports that no candidate binary could be resolved.
-var ErrNotFound = errors.New("executable not found")
+// Errors reported by this package.
+var (
+	// ErrNotFound reports that no candidate binary could be resolved.
+	ErrNotFound = errors.New("executable not found")
+
+	// ErrTimeout reports a command killed by its own deadline. It is
+	// deliberately distinguishable from a command that ran and failed: the
+	// first means "give it more time", the second means "fix the code".
+	ErrTimeout = errors.New("command timed out")
+
+	// ErrCanceled reports a command stopped because the caller's context was
+	// cancelled, such as an interrupted CLI session.
+	ErrCanceled = errors.New("command canceled")
+)
 
 // DefaultTimeout bounds a single probe. A hung third-party CLI must never hang
 // Foundry.
+//
+// It is sized for asking a tool its version, not for running a build: work
+// that compiles or tests anything must derive a longer-lived executor with
+// WithTimeout, because a cold Go build cache turns a two-second command into a
+// half-minute one.
 const DefaultTimeout = 5 * time.Second
+
+// CommandError describes a process that did not succeed.
+//
+// It keeps what an operator or a test actually needs to diagnose the failure:
+// which command ran, how it ended, and what it printed before it stopped.
+type CommandError struct {
+	// Command is the program and its arguments, as invoked.
+	Command string
+
+	// Timeout is the budget the command was given.
+	Timeout time.Duration
+
+	// TimedOut reports that the command was killed by that budget.
+	TimedOut bool
+
+	// Canceled reports that the caller's context ended the command.
+	Canceled bool
+
+	// ExitCode is the process exit status, or -1 when it never exited.
+	ExitCode int
+
+	// Output is the combined stdout and stderr captured before the end.
+	Output string
+
+	// Err is the underlying os/exec error.
+	Err error
+}
+
+func (e *CommandError) Error() string {
+	switch {
+	case e.TimedOut:
+		return fmt.Sprintf("%s: timed out after %s", e.Command, e.Timeout)
+	case e.Canceled:
+		return fmt.Sprintf("%s: canceled", e.Command)
+	case e.ExitCode >= 0:
+		return fmt.Sprintf("%s: exit status %d", e.Command, e.ExitCode)
+	default:
+		return fmt.Sprintf("%s: %v", e.Command, e.Err)
+	}
+}
+
+// Unwrap lets callers test the failure mode with errors.Is.
+func (e *CommandError) Unwrap() error {
+	switch {
+	case e.TimedOut:
+		return ErrTimeout
+	case e.Canceled:
+		return ErrCanceled
+	default:
+		return e.Err
+	}
+}
 
 // Executor resolves and runs external programs. Foundry depends on this
 // interface, never on os/exec directly, so hosts can be faked in tests.
@@ -40,6 +110,21 @@ type Executor interface {
 
 // System returns the Executor backed by the real host.
 func System() Executor { return systemExecutor{timeout: DefaultTimeout} }
+
+// WithTimeout returns an executor that bounds each command by d.
+//
+// Executors that do not manage their own timeouts — the fakes tests inject —
+// are returned unchanged, so raising a budget never changes test behaviour.
+func WithTimeout(e Executor, d time.Duration) Executor {
+	if setter, ok := e.(interface{ withTimeout(time.Duration) Executor }); ok && d > 0 {
+		return setter.withTimeout(d)
+	}
+	return e
+}
+
+func (s systemExecutor) withTimeout(d time.Duration) Executor {
+	return systemExecutor{timeout: d}
+}
 
 type systemExecutor struct {
 	timeout time.Duration
@@ -72,11 +157,51 @@ func (s systemExecutor) Output(ctx context.Context, name string, args ...string)
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+
+	// Each command gets its own deadline derived from the caller's context, so
+	// a sequence of commands never shares one expiring budget.
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	cmd := exec.CommandContext(ctx, name, args...)
+	// Give a killed process a moment to die on its own before it is signalled,
+	// so partial output is flushed rather than lost.
+	cmd.WaitDelay = time.Second
+
+	out, err := cmd.CombinedOutput()
+	trimmed := strings.TrimSpace(string(out))
+	if err == nil {
+		return trimmed, nil
+	}
+
+	return trimmed, &CommandError{
+		Command:  command(name, args),
+		Timeout:  timeout,
+		TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil,
+		Canceled: parent.Err() != nil,
+		ExitCode: exitCode(err),
+		Output:   trimmed,
+		Err:      err,
+	}
+}
+
+// command renders an invocation for a diagnostic message.
+func command(name string, args []string) string {
+	if len(args) == 0 {
+		return name
+	}
+	return name + " " + strings.Join(args, " ")
+}
+
+// exitCode extracts a process exit status, or -1 when the process never
+// exited — which is what a killed or unstartable command looks like.
+func exitCode(err error) int {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	return -1
 }
 
 // Detection is the outcome of probing the host for a single tool.

@@ -2,10 +2,12 @@ package generator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mnafies/foundry/internal/exec"
 	"github.com/mnafies/foundry/internal/git"
@@ -27,10 +29,24 @@ func formatGenerated(ctx context.Context, root string, spec Specification, opts 
 		return nil
 	}
 
-	if _, err := opts.executor().Output(ctx, "gofmt", "-w", root); err != nil {
-		return fmt.Errorf("%w: gofmt failed on the generated project: %w", ErrGenerationFailed, err)
+	out, err := runStage(ctx, opts.executor(), FormatTimeout, "gofmt", "-w", root)
+	if err != nil {
+		return fmt.Errorf("%w: %s", ErrGenerationFailed, describeFailure("Formatting", out, err))
 	}
 	return nil
+}
+
+// runStage executes one validation command with its own bounded context and
+// its own executor budget.
+//
+// Each stage is independent: a slow build must not eat the test stage's time,
+// and a cancelled parent must still be distinguishable from an expired
+// stopwatch.
+func runStage(ctx context.Context, e exec.Executor, timeout time.Duration, name string, args ...string) (string, error) {
+	stageCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return exec.WithTimeout(e, timeout).Output(stageCtx, name, args...)
 }
 
 // validateGenerated runs every gate a generated project must pass before it is
@@ -155,26 +171,30 @@ func checkGit(ctx context.Context, e exec.Executor, root string, spec Specificat
 // checkGoToolchain runs the generated project's own gates: it must build, vet
 // cleanly, pass its tests and already be formatted.
 func checkGoToolchain(ctx context.Context, e exec.Executor, root string, result *Result) {
-	if out, err := e.Output(ctx, "gofmt", "-l", root); err != nil {
-		result.fail("Go formatting", err.Error())
+	if out, err := runStage(ctx, e, FormatTimeout, "gofmt", "-l", root); err != nil {
+		result.fail("Go formatting", describeFailure("Go formatting", out, err))
 	} else if strings.TrimSpace(out) != "" {
 		result.fail("Go formatting", "unformatted: "+strings.TrimSpace(out))
 	} else {
 		result.pass("Go formatting", "clean")
 	}
 
+	// Building, vetting and testing are separate stages with separate budgets:
+	// they do different amounts of work, and a cold cache makes the first one
+	// pay for all three.
 	gates := []struct {
-		name string
-		args []string
+		name    string
+		timeout time.Duration
+		args    []string
 	}{
-		{"Go build", []string{"-C", root, "build", "./..."}},
-		{"Go vet", []string{"-C", root, "vet", "./..."}},
-		{"Go tests", []string{"-C", root, "test", "./..."}},
+		{"Go build", BuildTimeout, []string{"-C", root, "build", "./..."}},
+		{"Go vet", VetTimeout, []string{"-C", root, "vet", "./..."}},
+		{"Go tests", TestTimeout, []string{"-C", root, "test", "./..."}},
 	}
 	for _, gate := range gates {
-		out, err := e.Output(ctx, "go", gate.args...)
+		out, err := runStage(ctx, e, gate.timeout, "go", gate.args...)
 		if err != nil {
-			result.fail(gate.name, summarize(out, err))
+			result.fail(gate.name, describeFailure(gate.name, out, err))
 			continue
 		}
 		result.pass(gate.name, "passed")
@@ -198,24 +218,64 @@ func checkCompose(ctx context.Context, e exec.Executor, root string, result *Res
 	}
 
 	composeFile := projectPath(root, "docker-compose.yml")
-	if out, err := e.Output(ctx, "docker", "compose", "-f", composeFile, "config", "--quiet"); err != nil {
-		result.fail(checkComposeConfig, summarize(out, err))
+	if out, err := runStage(ctx, e, DockerTimeout, "docker", "compose", "-f", composeFile, "config", "--quiet"); err != nil {
+		result.fail(checkComposeConfig, describeFailure(checkComposeConfig, out, err))
 		return
 	}
 	result.pass(checkComposeConfig, "syntax valid; container health checked separately")
 }
 
-// summarize turns tool output into a short, useful failure detail without
-// dumping an entire build log into a CLI error.
-func summarize(out string, err error) string {
+// MaxOutputLines is how much command output a failure detail carries.
+const MaxOutputLines = 12
+
+// describeFailure explains why a validation stage failed.
+//
+// The previous version preferred the command's output over its error whenever
+// there was any output at all, and kept the *first* few lines. For "go test"
+// that is precisely backwards: the first lines are the packages that passed,
+// so a run killed by a deadline reported "ok internal/app" and hid the fact
+// that it had been killed. This states the failure mode first — timed out,
+// cancelled, or a real exit status — and then quotes the *tail* of the output,
+// which is where Go prints what actually went wrong.
+func describeFailure(stage, out string, err error) string {
+	var parts []string
+
+	var commandErr *exec.CommandError
+	switch {
+	case errors.As(err, &commandErr):
+		parts = append(parts, commandErr.Error())
+		if commandErr.TimedOut {
+			parts = append(parts, fmt.Sprintf(
+				"the %s stage exceeded its budget; a cold Go build cache can be slow, but this usually means the command is stuck",
+				stage))
+		}
+		if commandErr.Output != "" && out == "" {
+			out = commandErr.Output
+		}
+	case err != nil:
+		parts = append(parts, err.Error())
+	}
+
+	if tail := outputTail(out); tail != "" {
+		parts = append(parts, "output: "+tail)
+	}
+	if len(parts) == 0 {
+		return "failed for an unreported reason"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// outputTail keeps the end of a command's output, where the useful failure is.
+func outputTail(out string) string {
 	trimmed := strings.TrimSpace(out)
 	if trimmed == "" {
-		return err.Error()
+		return ""
 	}
 
 	lines := strings.Split(trimmed, "\n")
-	if len(lines) > 5 {
-		lines = append(lines[:5], fmt.Sprintf("... (%d more lines)", len(lines)-5))
+	if len(lines) > MaxOutputLines {
+		dropped := len(lines) - MaxOutputLines
+		lines = append([]string{fmt.Sprintf("... (%d earlier lines omitted)", dropped)}, lines[dropped:]...)
 	}
 	return strings.Join(lines, "; ")
 }
