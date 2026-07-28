@@ -77,8 +77,8 @@ func renderTerminal(b Briefing) string {
 	bullets(&out, "Lessons", titles(b.Lessons))
 	bullets(&out, "Operational Rules", b.Rules)
 
-	section(&out, "Current Context")
-	out.WriteString(orParagraph(b.Context, "No current context recorded."))
+	section(&out, contextSection)
+	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
 
 	section(&out, "Available Runtime")
 	for _, provider := range b.Runtime.Providers {
@@ -134,8 +134,8 @@ func renderMarkdown(b Briefing) string {
 		fmt.Fprintf(&out, "- %s\n", operatingRule)
 	}
 
-	out.WriteString("\n## Current Context\n\n")
-	out.WriteString(orParagraph(b.Context, "No current context recorded."))
+	fmt.Fprintf(&out, "\n## %s\n\n", contextSection)
+	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
 
 	out.WriteString("\n## Available Runtime\n\n")
 	for _, provider := range b.Runtime.Providers {
@@ -199,6 +199,41 @@ func orNone(value string) string {
 		return "unknown"
 	}
 	return value
+}
+
+// contextSection is the heading the renderers emit above the current context.
+// The generated context document opens with the same title, so an embedded
+// copy would otherwise repeat it.
+const contextSection = "Current Context"
+
+// embedContext prepares .foundry/context/current.md for inclusion under a
+// heading the renderer has already written.
+//
+// It drops only a leading level-1 heading whose title matches the section
+// heading; everything after it, including every other heading, is preserved
+// byte for byte. The file on disk is untouched and stays a valid standalone
+// document, and the JSON briefing still carries the original text.
+func embedContext(text string) string {
+	trimmed := strings.TrimLeft(text, " \t\r\n")
+
+	line, rest, _ := strings.Cut(trimmed, "\n")
+	if !isContextHeading(line) {
+		return text
+	}
+	return strings.TrimLeft(rest, " \t\r\n")
+}
+
+// isContextHeading reports whether line is an ATX level-1 heading titled
+// "Current Context". A level-2 heading, a differently titled heading, or a
+// "#" without the required space is left alone.
+func isContextHeading(line string) bool {
+	title, found := strings.CutPrefix(strings.TrimSpace(line), "# ")
+	if !found {
+		return false
+	}
+	// Closed ATX headings ("# Current Context #") are valid Markdown too.
+	title = strings.TrimSpace(strings.TrimRight(title, "#"))
+	return strings.EqualFold(title, contextSection)
 }
 
 func orParagraph(text, fallback string) string {
