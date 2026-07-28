@@ -27,6 +27,7 @@ var (
 	ErrInvalidTransition         = errors.New("invalid run lifecycle transition")
 	ErrConcurrencyLimit          = errors.New("maximum concurrent runs reached")
 	ErrLocked                    = errors.New("run operation is locked")
+	ErrUnsafePermissionMode      = errors.New("provider cannot guarantee bounded non-interactive permissions")
 )
 
 // Code returns the stable machine-readable code for an error, for JSON
@@ -81,6 +82,8 @@ func Code(err error) string {
 		return "concurrency_limit_reached"
 	case errors.Is(err, ErrLocked):
 		return "run_locked"
+	case errors.Is(err, ErrUnsafePermissionMode):
+		return "unsafe_permission_mode"
 	default:
 		return "run_error"
 	}

@@ -21,11 +21,8 @@ func printRunPrepared(cmd *cobra.Command, result run.PrepareResult) {
 
 func printRunStarted(cmd *cobra.Command, result run.StartResult) {
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "Run %s\n\n", result.Run.Status)
+	fmt.Fprintf(out, "Run %s\n\n", displayStatus(result.Run))
 	printRunSummary(out, result.Run)
-	if result.Run.Execution.ExitCode != nil {
-		fmt.Fprintf(out, "Exit code: %d\n", *result.Run.Execution.ExitCode)
-	}
 	fmt.Fprintf(out, "\nNext: foundry run evidence %s, foundry run validate %s\n", result.Run.ID, result.Run.ID)
 	printWarnings(out, result.Warnings)
 }
@@ -51,7 +48,7 @@ func printRunList(cmd *cobra.Command, runs []run.Run) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tTASK\tSTATUS\tPROVIDER\tCREATED")
 	for _, r := range runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.ID, r.TaskID, r.Status, r.Execution.Provider, r.CreatedAt.Format("2006-01-02 15:04"))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.ID, r.TaskID, displayStatus(r), r.Execution.Provider, r.CreatedAt.Format("2006-01-02 15:04"))
 	}
 	tw.Flush()
 }
@@ -136,16 +133,50 @@ func printRunCleaned(cmd *cobra.Command, result run.CleanupResult) {
 	printWarnings(out, result.Warnings)
 }
 
+// displayStatus is what "run status"/"run show" print as a run's Status —
+// its classified work Outcome once one has been assigned (which can differ
+// from a bare exit code: intervention_required, no_changes, ...), falling
+// back to the lifecycle Status for a run still prepared/approved/running,
+// which has no Outcome yet. This is deliberate: printing r.Status alone
+// would show "succeeded" for a run that only exited zero without actually
+// finishing its work.
+func displayStatus(r run.Run) string {
+	if r.Result.Outcome != "" {
+		return string(r.Result.Outcome)
+	}
+	return string(r.Status)
+}
+
 func printRunSummary(out io.Writer, r run.Run) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(tw, "ID\t%s\n", r.ID)
 	fmt.Fprintf(tw, "Task\t%s\n", r.TaskID)
-	fmt.Fprintf(tw, "Status\t%s\n", r.Status)
+	fmt.Fprintf(tw, "Status\t%s\n", displayStatus(r))
 	fmt.Fprintf(tw, "Agent\t%s (%s)\n", r.Agent.Slug, r.Agent.Provider)
 	fmt.Fprintf(tw, "Branch\t%s\n", r.Git.Branch)
 	fmt.Fprintf(tw, "Worktree\t%s\n", r.Git.Worktree)
 	if r.Execution.PID != nil {
 		fmt.Fprintf(tw, "PID\t%d\n", *r.Execution.PID)
 	}
+	if r.Execution.ExitCode != nil {
+		fmt.Fprintf(tw, "Process Exit\t%d\n", *r.Execution.ExitCode)
+	}
+	if r.Result.Outcome != "" {
+		fmt.Fprintf(tw, "Changed Files\t%d\n", len(r.Result.ChangedFiles))
+		acceptance := r.Result.Acceptance
+		if acceptance == "" {
+			acceptance = run.AcceptanceUnverified
+		}
+		fmt.Fprintf(tw, "Acceptance\t%s\n", acceptance)
+	}
+	if r.Result.InterventionReason != "" {
+		fmt.Fprintf(tw, "Reason\t%s\n", r.Result.InterventionReason)
+	} else if r.Result.Outcome == run.OutcomeNoChanges && r.Result.Summary != "" {
+		fmt.Fprintf(tw, "Reason\t%s\n", r.Result.Summary)
+	}
 	tw.Flush()
+
+	if recommendation := runRecommendation(r); recommendation != "" {
+		fmt.Fprintf(out, "\nRecommended:\n%s\n", recommendation)
+	}
 }

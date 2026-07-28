@@ -30,7 +30,9 @@ type Fake struct {
 // NewFake returns a Fake reporting itself available and non-interactive,
 // exiting 0 immediately unless overridden.
 func NewFake(id string) *Fake {
-	return &Fake{IDValue: id, Capable: Capabilities{Available: true, SupportsNonInteractive: true, Version: "fake-1.0"}}
+	return &Fake{IDValue: id, Capable: Capabilities{
+		Available: true, SupportsNonInteractive: true, SupportsScopedPermissions: true, Version: "fake-1.0",
+	}}
 }
 
 func (f *Fake) ID() string { return f.IDValue }

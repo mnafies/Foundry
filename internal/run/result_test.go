@@ -31,16 +31,21 @@ func TestResultYAMLPersistedOnSuccess(t *testing.T) {
 	prepared, _ := prepareOne(t, root, fake)
 	svc := newRunService(root, fakeRegistry(fake))
 
+	// A real success needs a real change: exit 0 alone is no longer
+	// enough. Write into the worktree before Start so the classifier finds
+	// it once the (fake) process "finishes".
+	writeWorktreeChange(t, root, prepared)
+
 	if _, err := svc.Start(context.Background(), prepared.ID, StartOptions{Approve: true}); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
 
 	pr := readResultFile(t, svc, prepared.ID)
-	if pr.Status != StatusSucceeded {
-		t.Errorf("Status = %s, want succeeded", pr.Status)
+	if pr.Outcome != OutcomeSucceeded {
+		t.Errorf("Outcome = %s, want succeeded", pr.Outcome)
 	}
-	if pr.ExitCode == nil || *pr.ExitCode != 0 {
-		t.Errorf("ExitCode = %v, want 0", pr.ExitCode)
+	if pr.Process.ExitCode == nil || *pr.Process.ExitCode != 0 {
+		t.Errorf("ExitCode = %v, want 0", pr.Process.ExitCode)
 	}
 }
 
@@ -56,8 +61,8 @@ func TestResultYAMLPersistedOnFailure(t *testing.T) {
 	}
 
 	pr := readResultFile(t, svc, prepared.ID)
-	if pr.Status != StatusFailed {
-		t.Errorf("Status = %s, want failed", pr.Status)
+	if pr.Outcome != OutcomeFailed {
+		t.Errorf("Outcome = %s, want failed", pr.Outcome)
 	}
 }
 
@@ -73,8 +78,8 @@ func TestResultYAMLPersistedOnTimeout(t *testing.T) {
 	}
 
 	pr := readResultFile(t, svc, prepared.ID)
-	if pr.Status != StatusTimedOut {
-		t.Errorf("Status = %s, want timed_out", pr.Status)
+	if pr.Outcome != OutcomeTimedOut {
+		t.Errorf("Outcome = %s, want timed_out", pr.Outcome)
 	}
 }
 
@@ -99,8 +104,8 @@ func TestResultYAMLPersistedOnStop(t *testing.T) {
 	<-done // let Start's goroutine finish before the test (and its TempDir) tears down
 
 	pr := readResultFile(t, svc, run.ID)
-	if pr.Status != StatusStopped {
-		t.Errorf("Status = %s, want stopped", pr.Status)
+	if pr.Outcome != OutcomeStopped {
+		t.Errorf("Outcome = %s, want stopped", pr.Outcome)
 	}
 }
 
@@ -123,7 +128,7 @@ func TestOldRunWithoutResultYAMLStillValidatesWithCompatibilityNote(t *testing.T
 		t.Fatal(err)
 	}
 
-	reports, err := svc.Validate(context.Background(), prepared.ID)
+	reports, err := svc.Validate(context.Background(), prepared.ID, ValidateOptions{})
 	if err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}

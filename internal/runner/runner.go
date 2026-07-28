@@ -38,7 +38,17 @@ type Capabilities struct {
 	Available              bool   `json:"available"`
 	Version                string `json:"version,omitempty"`
 	SupportsNonInteractive bool   `json:"supports_non_interactive"`
-	Detail                 string `json:"detail,omitempty"`
+
+	// SupportsScopedPermissions reports whether this adapter can run the
+	// provider non-interactively without either (a) prompting for tool
+	// approval — which would hang forever with no terminal attached — or
+	// (b) having to disable permission checking entirely to avoid that
+	// prompt. A Runner reporting false here should not be started: Foundry
+	// would rather fail preflight than either hang or grant a provider
+	// unrestricted, unreviewed tool access "for convenience".
+	SupportsScopedPermissions bool `json:"supports_scoped_permissions"`
+
+	Detail string `json:"detail,omitempty"`
 }
 
 // ExecutionSpec is everything a Runner needs to build and start one

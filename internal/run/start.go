@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mnafies/foundry/internal/git"
 	"github.com/mnafies/foundry/internal/memory"
 	"github.com/mnafies/foundry/internal/runner"
 	"github.com/mnafies/foundry/internal/storage"
@@ -109,6 +110,9 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	if !capabilities.SupportsNonInteractive {
 		return StartResult{}, fmt.Errorf("%w: %s", ErrNonInteractiveUnsupported, run.Execution.Provider)
 	}
+	if !capabilities.SupportsScopedPermissions {
+		return StartResult{}, fmt.Errorf("%w: %s", ErrUnsafePermissionMode, run.Execution.Provider)
+	}
 
 	dir, err := s.repo.RunDir(run.ID)
 	if err != nil {
@@ -189,7 +193,10 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	if err != nil {
 		now := s.clock.Now().UTC()
 		run.Status = StatusFailed
-		run.Result.Status = "failed"
+		run.Result.Status = string(OutcomeFailed)
+		run.Result.Outcome = OutcomeFailed
+		run.Result.Acceptance = AcceptanceUnverified
+		run.Result.Summary = "provider failed to start"
 		run.Result.Errors = append(run.Result.Errors, err.Error())
 		run.UpdatedAt = now
 		_ = s.repo.Save(run)
@@ -197,7 +204,7 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 		if resultErr := persistResult(dir, run, now); resultErr != nil {
 			result.Warnings = append(result.Warnings, "result.yaml not written: "+resultErr.Error())
 		}
-		s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
 			Title:   "Provider failed to start",
 			Content: fmt.Sprintf("Run %s for task %s failed to start %s: %v", run.ID, run.TaskID, run.Execution.Provider, err),
 			Tags:    []string{"run", "execution", "failure"},
@@ -261,49 +268,95 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	exitCode := exitResult.ExitCode
 	run.Execution.ExitCode = &exitCode
 
+	// The run's own lifecycle Status stays exactly what it always was —
+	// backward compatible with every existing consumer of Active()/
+	// Terminal()/locking. What is new is Result.Outcome: the evidence-aware
+	// classification of what the work actually did, which can (and, per the
+	// SecureLens run that exposed this gap, does) differ from a bare exit
+	// code. See ADR-era decisions: a zero exit code is necessary, never
+	// sufficient, for "succeeded".
 	switch {
 	case exitResult.TimedOut:
 		run.Status = StatusTimedOut
-		run.Result.Status = "timed_out"
-		run.Result.Errors = append(run.Result.Errors, "provider execution exceeded its timeout")
 	case waitErr != nil:
 		run.Status = StatusFailed
-		run.Result.Status = "failed"
-		run.Result.Errors = append(run.Result.Errors, waitErr.Error())
 	case exitCode == 0:
 		run.Status = StatusSucceeded
-		run.Result.Status = "succeeded"
 	default:
 		run.Status = StatusFailed
-		run.Result.Status = "failed"
-		run.Result.Errors = append(run.Result.Errors, fmt.Sprintf("provider exited with code %d", exitCode))
 	}
+
+	changedFiles, commits := s.collectChangeEvidence(ctx, run)
+	run.Result.ChangedFiles = changedFiles
+	interaction := detectInteractionRequired(run.Execution.Provider, readLogFile(dir, StdoutFile), readLogFile(dir, StderrFile))
+	decision := classify(ClassifyInput{
+		TimedOut:     exitResult.TimedOut,
+		WaitErr:      waitErr,
+		ExitCode:     exitCode,
+		Interaction:  interaction,
+		ChangedFiles: len(changedFiles),
+		Commits:      len(commits),
+		Expect:       run.Expectations.RepositoryChanges,
+	})
+	run.Result.Outcome = decision.Outcome
+	run.Result.Status = string(decision.Outcome)
+	run.Result.Summary = decision.Summary
+	run.Result.InterventionReason = decision.InterventionReason
+	run.Result.Commits = commits
+	if run.Result.Acceptance == "" {
+		run.Result.Acceptance = AcceptanceUnverified
+	}
+	if decision.Outcome == OutcomeFailed {
+		if waitErr != nil {
+			run.Result.Errors = append(run.Result.Errors, waitErr.Error())
+		} else if exitCode != 0 {
+			run.Result.Errors = append(run.Result.Errors, fmt.Sprintf("provider exited with code %d", exitCode))
+		}
+	}
+	if decision.Outcome == OutcomeTimedOut {
+		run.Result.Errors = append(run.Result.Errors, "provider execution exceeded its timeout")
+	}
+
 	run.UpdatedAt = finishedAt
 	if err := s.repo.Save(run); err != nil {
 		return StartResult{}, err
 	}
-	_ = AppendEvent(dir, Event{Time: finishedAt, Type: string(run.Status), Message: "Provider finished", ExitCode: &exitCode})
+	_ = AppendEvent(dir, Event{Time: finishedAt, Type: string(decision.Outcome), Message: decision.Summary, ExitCode: &exitCode})
 	if err := persistResult(dir, run, finishedAt); err != nil {
 		result.Warnings = append(result.Warnings, "result.yaml not written: "+err.Error())
 	}
 
-	switch run.Status {
-	case StatusTimedOut:
-		s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
+	switch decision.Outcome {
+	case OutcomeTimedOut:
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
 			Title:   "Provider run timed out",
 			Content: fmt.Sprintf("Run %s for task %s timed out after %s.", run.ID, run.TaskID, timeout),
 			Tags:    []string{"run", "execution", "timeout"},
 			Source:  memory.SourceAgent,
 		})
-	case StatusFailed:
-		s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
+	case OutcomeFailed:
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
 			Title:   "Provider run failed",
 			Content: fmt.Sprintf("Run %s for task %s finished with a failure (exit code %d).", run.ID, run.TaskID, exitCode),
 			Tags:    []string{"run", "execution", "failure"},
 			Source:  memory.SourceAgent,
 		})
-	case StatusSucceeded:
-		s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
+	case OutcomeInterventionRequired:
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
+			Title:   "Provider run requires intervention",
+			Content: fmt.Sprintf("Run %s for task %s stopped and needs a human: %s", run.ID, run.TaskID, decision.InterventionReason),
+			Tags:    []string{"run", "execution", "intervention"},
+			Source:  memory.SourceAgent,
+		})
+	case OutcomeNoChanges:
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
+			Title:   "Provider run made no changes",
+			Content: fmt.Sprintf("Run %s for task %s exited zero but changed nothing, though this task's type expects a repository change.", run.ID, run.TaskID),
+			Tags:    []string{"run", "execution", "no-changes"},
+			Source:  memory.SourceAgent,
+		})
+	case OutcomeSucceeded:
+		s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
 			Title:   "Provider run succeeded",
 			Content: fmt.Sprintf("Run %s for task %s completed successfully. Review its evidence before deciding the task is complete.", run.ID, run.TaskID),
 			Tags:    []string{"run", "execution", "success"},
@@ -313,6 +366,43 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 
 	result.Run = run
 	return result, nil
+}
+
+// collectChangeEvidence refreshes changed-file and commit evidence from the
+// run's worktree, right at classification time — a stale or never-computed
+// diff is exactly how an interaction-required run could be misclassified as
+// a plain success. Any error reading the worktree degrades to "no evidence
+// found" rather than failing the whole run: Start must still report what
+// happened even if evidence collection itself has a problem.
+func (s *Service) collectChangeEvidence(ctx context.Context, run Run) (changedFiles []string, commits []string) {
+	worktreeAbs, err := storage.SafeJoin(s.root, run.Git.Worktree)
+	if err != nil {
+		return nil, nil
+	}
+	if exists, existsErr := storage.Exists(worktreeAbs); existsErr != nil || !exists {
+		return nil, nil
+	}
+	inspector := git.NewInspector(s.exec, worktreeAbs)
+	if files, err := inspector.ChangedFiles(ctx, run.Git.BaseCommit); err == nil {
+		changedFiles = files
+	}
+	if commitList, err := inspector.CommitsSince(ctx, run.Git.BaseCommit); err == nil {
+		for _, c := range commitList {
+			commits = append(commits, c.Hash+" "+c.Subject)
+		}
+	}
+	return changedFiles, commits
+}
+
+// readLogFile reads a run's captured log file for classification. A missing
+// or unreadable log degrades to empty content rather than failing
+// classification — the classifier simply finds no interaction signal.
+func readLogFile(dir, name string) string {
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // presentAllowlistedKeys reports which allowlisted variable NAMES are set in

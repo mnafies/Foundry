@@ -235,6 +235,8 @@ func (p *Printer) execution(e status.Execution) {
 	p.field("Prepared", itoa(e.Prepared))
 	p.field("Running", itoa(e.Running))
 	p.field("Succeeded", itoa(e.Succeeded))
+	p.field("Intervention Required", itoa(e.InterventionRequired))
+	p.field("No Changes", itoa(e.NoChanges))
 	p.field("Failed", itoa(e.Failed))
 	if e.LatestRunID != "" {
 		p.field("Latest Run", e.LatestRunID)

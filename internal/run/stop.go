@@ -93,10 +93,12 @@ func (s *Service) Stop(ctx context.Context, ref string, opts StopOptions) (StopR
 
 	finishedAt := s.clock.Now().UTC()
 	run.Status = StatusStopped
-	run.Result.Status = "stopped"
-	if opts.Reason != "" {
-		run.Result.Summary = "Stopped: " + opts.Reason
+	run.Result.Status = string(OutcomeStopped)
+	run.Result.Outcome = OutcomeStopped
+	if run.Result.Acceptance == "" {
+		run.Result.Acceptance = AcceptanceUnverified
 	}
+	run.Result.Summary = "Stopped: " + valueOr(opts.Reason, "no reason given")
 	run.Execution.FinishedAt = &finishedAt
 	run.UpdatedAt = finishedAt
 	if err := s.repo.Save(run); err != nil {
@@ -107,7 +109,7 @@ func (s *Service) Stop(ctx context.Context, ref string, opts StopOptions) (StopR
 		result.Warnings = append(result.Warnings, "result.yaml not written: "+err.Error())
 	}
 
-	s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
+	s.rememberOnceForRun(rt, &result.Warnings, memory.Fact, run.ID, memory.Input{
 		Title:   "Run manually stopped",
 		Content: fmt.Sprintf("Run %s for task %s was stopped: %s", run.ID, run.TaskID, valueOr(opts.Reason, "no reason given")),
 		Tags:    []string{"run", "execution", "stop"},

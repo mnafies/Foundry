@@ -11,7 +11,7 @@ func TestValidateReportsHealthyRun(t *testing.T) {
 	prepared, _ := prepareOne(t, root, fake)
 	svc := newRunService(root, fakeRegistry(fake))
 
-	reports, err := svc.Validate(context.Background(), prepared.ID)
+	reports, err := svc.Validate(context.Background(), prepared.ID, ValidateOptions{})
 	if err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
@@ -26,7 +26,7 @@ func TestValidateWithEmptyRefValidatesWholeStore(t *testing.T) {
 	prepareOne(t, root, fake)
 	svc := newRunService(root, fakeRegistry(fake))
 
-	reports, err := svc.Validate(context.Background(), "")
+	reports, err := svc.Validate(context.Background(), "", ValidateOptions{})
 	if err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
@@ -54,7 +54,7 @@ func TestValidateDetectsConcurrentActiveRunsForSameTask(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reports, err := svc.Validate(context.Background(), "")
+	reports, err := svc.Validate(context.Background(), "", ValidateOptions{})
 	if err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}

@@ -8,6 +8,17 @@ import (
 	"github.com/mnafies/foundry/internal/storage"
 )
 
+// ValidateOptions narrows a validation pass.
+type ValidateOptions struct {
+	// Reconcile re-classifies a run's stored outcome from its already-
+	// persisted evidence (logs, and the worktree if it still exists) —
+	// without rerunning the provider. It exists for exactly the case that
+	// exposed the false-success gap: a run classified "succeeded" before
+	// this release's evidence-aware policy existed. Off by default:
+	// ordinary "run validate" never rewrites a run's state.
+	Reconcile bool
+}
+
 // Check is one pass/fail assertion in a validation report.
 type Check struct {
 	Name   string `json:"name"`
@@ -35,7 +46,7 @@ func (r *ValidationReport) fail(name, detail string) {
 // internal consistency: schema, ID linkage, status coherence, and safety
 // invariants that must never be violated regardless of how a run got into
 // its current state.
-func (s *Service) Validate(ctx context.Context, ref string) ([]ValidationReport, error) {
+func (s *Service) Validate(ctx context.Context, ref string, opts ValidateOptions) ([]ValidationReport, error) {
 	if _, err := s.repo.Ensure(); err != nil {
 		return nil, err
 	}
@@ -58,13 +69,93 @@ func (s *Service) Validate(ctx context.Context, ref string) ([]ValidationReport,
 	seenActiveTask := map[string]string{}
 	reports := make([]ValidationReport, 0, len(runs))
 	for _, run := range runs {
-		reports = append(reports, s.validateOne(run, seenActiveTask))
+		report := ValidationReport{RunID: run.ID, Valid: true}
+		if opts.Reconcile {
+			run = s.reconcileOne(ctx, run, &report)
+		}
+		s.validateInto(&report, run, seenActiveTask)
+		reports = append(reports, report)
 	}
 	return reports, nil
 }
 
-func (s *Service) validateOne(run Run, seenActiveTask map[string]string) ValidationReport {
-	report := ValidationReport{RunID: run.ID, Valid: true}
+// reconcileOne re-classifies a run whose lifecycle status is Succeeded —
+// the one status a bare exit code can make falsely optimistic — from its
+// already-persisted evidence, without rerunning the provider. Any other
+// status is left untouched: failed, timed_out, and stopped are already
+// accurate classifications of what the process did.
+func (s *Service) reconcileOne(ctx context.Context, run Run, report *ValidationReport) Run {
+	if run.Status != StatusSucceeded {
+		return run
+	}
+	dir, err := s.repo.RunDir(run.ID)
+	if err != nil {
+		report.fail("reconciliation", "run directory: "+err.Error())
+		return run
+	}
+
+	interaction := detectInteractionRequired(run.Execution.Provider, readLogFile(dir, StdoutFile), readLogFile(dir, StderrFile))
+
+	// Evidence is refreshed from the worktree only if it still exists — a
+	// cleaned-up run's already-persisted changed files/commits are the best
+	// available truth, never invented.
+	changedFiles, commits := run.Result.ChangedFiles, run.Result.Commits
+	if worktreeAbs, err := storage.SafeJoin(s.root, run.Git.Worktree); err == nil {
+		if exists, _ := storage.Exists(worktreeAbs); exists {
+			changedFiles, commits = s.collectChangeEvidence(ctx, run)
+		}
+	}
+
+	exitCode := 0
+	if run.Execution.ExitCode != nil {
+		exitCode = *run.Execution.ExitCode
+	}
+	decision := classify(ClassifyInput{
+		ExitCode:     exitCode,
+		Interaction:  interaction,
+		ChangedFiles: len(changedFiles),
+		Commits:      len(commits),
+		Expect:       run.Expectations.RepositoryChanges,
+	})
+
+	previous := run.Result.Outcome
+	if previous == "" {
+		previous = OutcomeSucceeded // runs written before Outcome existed were, by definition, recorded as succeeded
+	}
+	if decision.Outcome == previous {
+		report.pass("reconciliation", "already accurate: "+string(decision.Outcome))
+		return run
+	}
+
+	now := s.clock.Now().UTC()
+	run.Result.Outcome = decision.Outcome
+	run.Result.Status = string(decision.Outcome)
+	run.Result.Summary = decision.Summary
+	run.Result.InterventionReason = decision.InterventionReason
+	run.Result.ChangedFiles = changedFiles
+	run.Result.Commits = commits
+	if run.Result.Acceptance == "" {
+		run.Result.Acceptance = AcceptanceUnverified
+	}
+	run.UpdatedAt = now
+
+	if err := s.repo.Save(run); err != nil {
+		report.fail("reconciliation", "saving reconciled run: "+err.Error())
+		return run
+	}
+	_ = AppendEvent(dir, Event{
+		Time: now, Type: "reconciled",
+		Message: fmt.Sprintf("Reclassified from %s to %s: %s", previous, decision.Outcome, decision.Summary),
+	})
+	if err := persistReconciledResult(dir, run, now); err != nil {
+		report.fail("reconciliation", "writing result.yaml: "+err.Error())
+	} else {
+		report.pass("reconciliation", fmt.Sprintf("reclassified %s -> %s", previous, decision.Outcome))
+	}
+	return run
+}
+
+func (s *Service) validateInto(report *ValidationReport, run Run, seenActiveTask map[string]string) {
 
 	if _, err := ParseStatus(string(run.Status)); err != nil {
 		report.fail("status", "unknown status "+string(run.Status))
@@ -153,6 +244,4 @@ func (s *Service) validateOne(run Run, seenActiveTask map[string]string) Validat
 			}
 		}
 	}
-
-	return report
 }

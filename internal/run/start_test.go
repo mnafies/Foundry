@@ -20,6 +20,29 @@ func prepareOne(t *testing.T, root string, fake *runner.Fake) (Run, task.Task) {
 	return result.Run, tk
 }
 
+// newFakeClaudeRunner returns a Fake registered under provider ID "claude",
+// so tests exercising Claude-specific behaviour (its interaction-required
+// classifier) run against a fake carrying that provider's name, without
+// needing a real Claude Code binary installed.
+func newFakeClaudeRunner() *runner.Fake {
+	return runner.NewFake("claude")
+}
+
+// prepareOneAsClaude prepares a run exactly like prepareOne, but overrides
+// the resolved provider to "claude" (regardless of the agent's own
+// provider) — the override PrepareOptions already supports for exactly
+// this purpose.
+func prepareOneAsClaude(t *testing.T, root string, fake *runner.Fake) (Run, task.Task) {
+	t.Helper()
+	tk, _ := withReadyTask(t, root)
+	svc := newRunService(root, fakeRegistry(fake))
+	result, err := svc.Prepare(context.Background(), tk.ID, PrepareOptions{Provider: "claude"})
+	if err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	return result.Run, tk
+}
+
 func TestStartRequiresApproval(t *testing.T) {
 	root := testProject(t)
 	fake := newFakeShellRunner()

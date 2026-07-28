@@ -21,6 +21,13 @@ type Execution struct {
 	Succeeded int `json:"succeeded"`
 	Failed    int `json:"failed"`
 
+	// InterventionRequired and NoChanges count runs whose process exited
+	// zero but whose work Outcome says the task is not actually done — a
+	// provider waiting on a human, or a change-required task that produced
+	// no change. Neither is counted in Succeeded.
+	InterventionRequired int `json:"intervention_required"`
+	NoChanges            int `json:"no_changes"`
+
 	LatestRunID  string `json:"latest_run_id,omitempty"`
 	LatestTask   string `json:"latest_task_id,omitempty"`
 	LatestStatus string `json:"latest_status,omitempty"`
@@ -57,7 +64,14 @@ func describeExecution(rt *runtime.Runtime) Execution {
 			exec.Prepared++
 		case r.Status == run.StatusStarting || r.Status == run.StatusRunning || r.Status == run.StatusStopping:
 			exec.Running++
+		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeInterventionRequired:
+			exec.InterventionRequired++
+		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeNoChanges:
+			exec.NoChanges++
 		case r.Status == run.StatusSucceeded:
+			// Runs written before Outcome existed have an empty Outcome and
+			// are, by definition, counted as succeeded — reconciliation is
+			// what corrects a genuinely false one.
 			exec.Succeeded++
 		case r.Status == run.StatusFailed || r.Status == run.StatusTimedOut:
 			exec.Failed++

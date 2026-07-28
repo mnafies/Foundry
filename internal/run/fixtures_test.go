@@ -146,3 +146,18 @@ func withReadyTask(t *testing.T, root string) (task.Task, agent.Agent) {
 func fakeRegistry(fake *runner.Fake) *runner.Registry {
 	return runner.NewRegistry(fake)
 }
+
+// writeWorktreeChange writes and commits a file inside a prepared run's
+// worktree, standing in for what a provider would have done — used by
+// tests that need a genuine repository change for the evidence-aware
+// classifier to find, since a Fake runner's process never touches files
+// itself.
+func writeWorktreeChange(t *testing.T, root string, run Run) {
+	t.Helper()
+	worktreeAbs := filepath.Join(root, run.Git.Worktree)
+	if err := os.WriteFile(filepath.Join(worktreeAbs, "CHANGED.md"), []byte("provider change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realGit(t, worktreeAbs, "add", "CHANGED.md")
+	realGit(t, worktreeAbs, "commit", "-q", "-m", "provider change")
+}

@@ -23,6 +23,12 @@ type PrepareOptions struct {
 	BaseBranch string
 	Timeout    time.Duration
 	NoWorktree bool
+
+	// ExpectChanges and AllowNoChanges override the task-type-derived
+	// default for Expectations.RepositoryChanges. At most one should be
+	// set; ExpectChanges wins if both are somehow given.
+	ExpectChanges  bool
+	AllowNoChanges bool
 }
 
 // PrepareResult reports a completed preparation.
@@ -98,6 +104,11 @@ func (s *Service) Prepare(ctx context.Context, taskRef string, opts PrepareOptio
 	}
 	if !capabilities.SupportsNonInteractive {
 		return PrepareResult{}, fmt.Errorf("%w: %s", ErrNonInteractiveUnsupported, providerID)
+	}
+	if !capabilities.SupportsScopedPermissions {
+		return PrepareResult{}, fmt.Errorf(
+			"%w: %s has no known non-interactive permission mode that allows file writes without either "+
+				"prompting or disabling all permission checks; this run cannot be started safely", ErrUnsafePermissionMode, providerID)
 	}
 	agentRef.Provider = providerID
 	agentRef.OrchAgentID = s.orchMappingFor(agentRef.ID)
@@ -177,6 +188,14 @@ func (s *Service) Prepare(ctx context.Context, taskRef string, opts PrepareOptio
 	run.Agent = agentRef
 	run.Git = GitState{BaseBranch: baseBranch, Branch: branch, Worktree: worktreePath, BaseCommit: baseCommit}
 	run.Execution = ExecutionState{Provider: providerID, Adapter: providerID, Timeout: timeout}
+
+	run.Expectations = defaultExpectations(t.Type)
+	switch {
+	case opts.ExpectChanges:
+		run.Expectations.RepositoryChanges = RepositoryChangesRequired
+	case opts.AllowNoChanges:
+		run.Expectations.RepositoryChanges = RepositoryChangesOptional
+	}
 
 	promptText, contextText, err := s.assemblePromptAndContext(ctx, rt, t, run, cfg)
 	if err != nil {

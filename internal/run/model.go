@@ -56,6 +56,75 @@ func (s Status) Terminal() bool {
 	}
 }
 
+// Outcome is what actually happened to the work a run attempted — distinct
+// from Status, which is the run's lifecycle state. A process can exit zero
+// (Status ends up StatusSucceeded, a lifecycle fact) while the work itself
+// needs a human's attention, produced nothing, or was never verified against
+// its acceptance criteria — Outcome is where that distinction lives.
+type Outcome string
+
+// Outcomes a run's work can be classified as.
+const (
+	OutcomeSucceeded            Outcome = "succeeded"
+	OutcomeFailed               Outcome = "failed"
+	OutcomeTimedOut             Outcome = "timed_out"
+	OutcomeStopped              Outcome = "stopped"
+	OutcomeCancelled            Outcome = "cancelled"
+	OutcomeInterventionRequired Outcome = "intervention_required"
+	OutcomeNoChanges            Outcome = "no_changes"
+	OutcomeInvalid              Outcome = "invalid"
+)
+
+// Resumable reports whether a run with this outcome can be retried with
+// "run resume".
+func (o Outcome) Resumable() bool {
+	switch o {
+	case OutcomeFailed, OutcomeStopped, OutcomeInterventionRequired, OutcomeNoChanges:
+		return true
+	default:
+		return false
+	}
+}
+
+// CountsAsSucceeded reports whether this outcome should be counted as a
+// success in aggregates (status, resume briefings). Only OutcomeSucceeded
+// does — intervention_required and no_changes are exit-code-0 outcomes that
+// still did not produce accepted work.
+func (o Outcome) CountsAsSucceeded() bool {
+	return o == OutcomeSucceeded
+}
+
+// AcceptanceStatus records whether a run's work has been checked against its
+// task's acceptance criteria. Foundry never sets this to Verified on its
+// own — a file changing is not the same claim as a human confirming the
+// change satisfies the criteria; only an explicit review or task-complete
+// step can do that.
+type AcceptanceStatus string
+
+// Acceptance statuses.
+const (
+	AcceptanceUnverified    AcceptanceStatus = "unverified"
+	AcceptanceVerified      AcceptanceStatus = "verified"
+	AcceptanceNotApplicable AcceptanceStatus = "not_applicable"
+)
+
+// Expectations records what a run was expected to produce, decided at
+// prepare time from the task's type (or an explicit operator override) —
+// so classifying "no changes" as a problem or as an expected outcome never
+// depends on hard-coded task names.
+type Expectations struct {
+	// RepositoryChanges is "required" or "optional". Tasks whose type
+	// implies they modify the repository (feature, bug, product docs,
+	// architecture docs, testing, refactor, ...) default to "required";
+	// investigation/analysis/review/validation/advisory-type tasks default
+	// to "optional". An operator can override either way at prepare time.
+	RepositoryChanges string `yaml:"repository_changes" json:"repository_changes"`
+
+	// AcceptanceVerification is always "human" in this release: Foundry
+	// never verifies acceptance criteria itself.
+	AcceptanceVerification string `yaml:"acceptance_verification" json:"acceptance_verification"`
+}
+
 // AgentRef identifies the agent a run is assigned to.
 type AgentRef struct {
 	ID          string `yaml:"id" json:"id"`
@@ -105,7 +174,27 @@ type ApprovalState struct {
 
 // Result is the outcome recorded once a run finishes.
 type Result struct {
-	Status       string   `yaml:"status" json:"status"`
+	// Status is kept for backward compatibility with runs written before
+	// Outcome existed, and still holds a lifecycle-shaped string
+	// ("succeeded", "failed", "stopped", "pending", ...). New code should
+	// read Outcome instead — it is always populated alongside Status from
+	// this release on.
+	Status string `yaml:"status" json:"status"`
+
+	// Outcome is the accurate, evidence-aware classification of what a run
+	// actually accomplished — see the Outcome type's own documentation for
+	// why this can differ from a zero exit code.
+	Outcome Outcome `yaml:"outcome,omitempty" json:"outcome,omitempty"`
+
+	// Acceptance records whether the work has been checked against the
+	// task's acceptance criteria. Always AcceptanceUnverified unless a
+	// human (or a review command) explicitly says otherwise elsewhere.
+	Acceptance AcceptanceStatus `yaml:"acceptance,omitempty" json:"acceptance,omitempty"`
+
+	// InterventionReason explains, in one sentence, why Outcome is
+	// intervention_required — e.g. what the provider said it needed.
+	InterventionReason string `yaml:"intervention_reason,omitempty" json:"intervention_reason,omitempty"`
+
 	Summary      string   `yaml:"summary,omitempty" json:"summary,omitempty"`
 	ChangedFiles []string `yaml:"changed_files,omitempty" json:"changed_files,omitempty"`
 	Commits      []string `yaml:"commits,omitempty" json:"commits,omitempty"`
@@ -126,11 +215,12 @@ type Run struct {
 
 	Status Status `yaml:"status" json:"status"`
 
-	Agent     AgentRef       `yaml:"agent" json:"agent"`
-	Git       GitState       `yaml:"git" json:"git"`
-	Execution ExecutionState `yaml:"execution" json:"execution"`
-	Approval  ApprovalState  `yaml:"approval" json:"approval"`
-	Result    Result         `yaml:"result" json:"result"`
+	Agent        AgentRef       `yaml:"agent" json:"agent"`
+	Git          GitState       `yaml:"git" json:"git"`
+	Execution    ExecutionState `yaml:"execution" json:"execution"`
+	Approval     ApprovalState  `yaml:"approval" json:"approval"`
+	Result       Result         `yaml:"result" json:"result"`
+	Expectations Expectations   `yaml:"expectations,omitempty" json:"expectations,omitempty"`
 
 	CreatedAt time.Time `yaml:"created_at" json:"created_at"`
 	UpdatedAt time.Time `yaml:"updated_at" json:"updated_at"`

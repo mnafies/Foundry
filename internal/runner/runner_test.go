@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestClaudeBuildCommandShape(t *testing.T) {
 	if cmd.Path != "claude" {
 		t.Errorf("Path = %q, want claude", cmd.Path)
 	}
-	want := []string{"-p", "do the thing", "--output-format", "text"}
+	want := []string{"-p", "do the thing", "--output-format", "text", "--permission-mode", "acceptEdits"}
 	if !equalArgs(cmd.Args, want) {
 		t.Errorf("Args = %v, want %v", cmd.Args, want)
 	}
@@ -61,6 +62,23 @@ func TestGeminiBuildCommandShape(t *testing.T) {
 	want := []string{"-p", "do the thing"}
 	if !equalArgs(cmd.Args, want) {
 		t.Errorf("Args = %v, want %v", cmd.Args, want)
+	}
+}
+
+func TestClaudeBuildCommandNeverExpandsAccessBeyondWorkDir(t *testing.T) {
+	// No "--add-dir" or similar directory-expanding flag: Claude's file
+	// access is bounded to whatever WorkDir the caller sets as the
+	// subprocess's cwd (internal/run always sets this to the run's isolated
+	// worktree), and BuildCommand must never widen that on its own.
+	r := NewClaudeRunner(nil)
+	cmd, err := r.BuildCommand(ExecutionSpec{Prompt: "do the thing", WorkDir: "/tmp/work"})
+	if err != nil {
+		t.Fatalf("BuildCommand() error = %v", err)
+	}
+	for _, arg := range cmd.Args {
+		if strings.Contains(arg, "add-dir") || strings.Contains(arg, "dangerously-skip-permissions") {
+			t.Errorf("Args = %v contains a permission-widening flag", cmd.Args)
+		}
 	}
 }
 

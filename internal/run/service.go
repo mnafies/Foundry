@@ -2,6 +2,7 @@ package run
 
 import (
 	"os"
+	"strings"
 
 	"github.com/mnafies/foundry/internal/clock"
 	"github.com/mnafies/foundry/internal/exec"
@@ -139,4 +140,25 @@ func (s *Service) remember(rt *runtime.Runtime, warnings *[]string, category mem
 	if _, err := rt.Memory.Add(category, input); err != nil && warnings != nil {
 		*warnings = append(*warnings, "memory entry not recorded: "+err.Error())
 	}
+}
+
+// rememberOnceForRun is remember, but skipped if an entry already exists
+// with the same title whose content mentions this run — so a run resumed
+// several times into the same outcome (the same interaction request, the
+// same lack of changes) does not pile up near-identical facts every
+// attempt. A genuinely new situation (different title, or first occurrence
+// for this run) is still recorded.
+func (s *Service) rememberOnceForRun(rt *runtime.Runtime, warnings *[]string, category memory.Category, runID string, input memory.Input) {
+	if rt == nil || rt.Memory == nil {
+		return
+	}
+	entries, err := rt.Memory.List(memory.Filter{Category: category})
+	if err == nil {
+		for _, entry := range entries {
+			if entry.Title == input.Title && strings.Contains(entry.Content, runID) {
+				return
+			}
+		}
+	}
+	s.remember(rt, warnings, category, input)
 }

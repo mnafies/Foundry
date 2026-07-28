@@ -95,6 +95,8 @@ changes the task's own status — preparing work is not doing it.`,
 	flags.StringVar(&opts.BaseBranch, "base", "", "base branch to isolate from (default: the project's default branch)")
 	flags.DurationVar(&opts.Timeout, "timeout", 0, "override the default execution timeout")
 	flags.BoolVar(&opts.NoWorktree, "no-worktree", false, "skip creating a Git worktree (for testing only)")
+	flags.BoolVar(&opts.ExpectChanges, "expect-changes", false, "override: this task's type default and require a repository change")
+	flags.BoolVar(&opts.AllowNoChanges, "allow-no-changes", false, "override: this task's type default and allow no repository change")
 	flags.BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 	return prepareCmd
 }
@@ -390,12 +392,24 @@ func newRunEvidenceCommand() *cobra.Command {
 }
 
 func newRunValidateCommand() *cobra.Command {
-	var asJSON bool
+	var (
+		opts   run.ValidateOptions
+		asJSON bool
+	)
 
 	validateCmd := &cobra.Command{
 		Use:   "validate [run-id-or-latest]",
 		Short: "Check one run, or the entire run store, for consistency",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Validate checks one run, or the entire run store, for consistency.
+
+--reconcile additionally re-classifies a run's stored outcome from its
+already-persisted evidence (logs, and the worktree if it still exists),
+without rerunning the provider. It exists for runs classified "succeeded"
+before this release's evidence-aware policy existed — it never runs on its
+own during an ordinary "run validate" or "run show".`,
+		Example: `  foundry run validate latest
+  foundry run validate run_7ebb738777285618b058894c39731e92 --reconcile`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := ""
 			if len(args) == 1 {
@@ -405,7 +419,7 @@ func newRunValidateCommand() *cobra.Command {
 			if err != nil {
 				return runFailure(cmd, asJSON, err)
 			}
-			reports, err := service.Validate(cmd.Context(), ref)
+			reports, err := service.Validate(cmd.Context(), ref, opts)
 			if err != nil {
 				return runFailure(cmd, asJSON, err)
 			}
@@ -428,6 +442,7 @@ func newRunValidateCommand() *cobra.Command {
 			return nil
 		},
 	}
+	validateCmd.Flags().BoolVar(&opts.Reconcile, "reconcile", false, "re-classify a stored outcome from its existing evidence, without rerunning the provider")
 	validateCmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 	return validateCmd
 }

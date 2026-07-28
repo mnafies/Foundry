@@ -34,8 +34,16 @@ func (s *Service) Resume(ctx context.Context, ref string, opts ResumeOptions) (S
 	if err != nil {
 		return StartResult{}, err
 	}
-	if run.Status != StatusStopped && run.Status != StatusFailed {
-		return StartResult{}, fmt.Errorf("%w: run %s is %s, not stopped or failed", ErrCannotResume, run.ID, run.Status)
+	// Stopped and failed are always resumable by lifecycle status alone.
+	// A run whose process exited zero (lifecycle status Succeeded) is also
+	// resumable when its classified work Outcome says the work itself is
+	// not actually done yet — intervention_required (the provider stopped
+	// waiting on a human) or no_changes (nothing was produced when a
+	// change was expected). A genuinely succeeded run is not resumable.
+	resumable := run.Status == StatusStopped || run.Status == StatusFailed ||
+		(run.Status == StatusSucceeded && run.Result.Outcome.Resumable())
+	if !resumable {
+		return StartResult{}, fmt.Errorf("%w: run %s is %s (%s), not resumable", ErrCannotResume, run.ID, run.Status, run.Result.Outcome)
 	}
 
 	dir, err := s.repo.RunDir(run.ID)
@@ -54,6 +62,19 @@ func (s *Service) Resume(ctx context.Context, ref string, opts ResumeOptions) (S
 		return StartResult{}, fmt.Errorf("preserving attempt %d's logs and result: %w", run.Execution.Attempt, err)
 	}
 
+	// Now that the prior attempt's logs are safely snapshotted, truncate
+	// the live stdout.log/stderr.log: Start appends to them, and an
+	// interaction-required or no-changes classification must judge the new
+	// attempt's own output, not still find an old attempt's "please
+	// approve" sitting in the same file forever. Nothing is lost — the
+	// original content is exactly what was just copied into snapshots/.
+	if err := truncateLog(dir, StdoutFile); err != nil {
+		return StartResult{}, fmt.Errorf("resetting stdout.log for the new attempt: %w", err)
+	}
+	if err := truncateLog(dir, StderrFile); err != nil {
+		return StartResult{}, fmt.Errorf("resetting stderr.log for the new attempt: %w", err)
+	}
+
 	now := s.clock.Now().UTC()
 	run.Execution.Attempt++
 	run.Execution.PID = nil
@@ -61,6 +82,15 @@ func (s *Service) Resume(ctx context.Context, ref string, opts ResumeOptions) (S
 	run.Execution.FinishedAt = nil
 	run.Execution.ExitCode = nil
 	run.Execution.StopRequestedAt = nil
+	// The previous attempt's classification is now history, preserved in
+	// its snapshot above — the new attempt starts with a clean evidence
+	// slate rather than carrying forward stale changed-files/outcome data
+	// that this attempt hasn't earned yet.
+	run.Result.Outcome = ""
+	run.Result.InterventionReason = ""
+	run.Result.ChangedFiles = nil
+	run.Result.Commits = nil
+	run.Result.Acceptance = ""
 	run.Status = StatusApproved
 	run.Approval.ResumeApproved = true
 	run.Approval.ResumeApprovedAt = &now

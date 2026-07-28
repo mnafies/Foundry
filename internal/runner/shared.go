@@ -9,13 +9,14 @@ import (
 )
 
 // inspectBinary is the shared "is this CLI installed, and what version" probe
-// every real adapter uses. SupportsNonInteractive is reported true whenever
-// the binary is found: each adapter's non-interactive flag (documented on
-// the adapter itself) is assumed supported by any version present, since
-// none of the three CLIs were available to verify against on the machine
-// this was built on. Once a real install is available, replace this with an
-// actual "--help" inspection (the same technique internal/orch/cli.go uses
-// for ORCH) that greps for the documented flag.
+// every real adapter uses. SupportsNonInteractive and SupportsScopedPermissions
+// are both reported true whenever the binary is found: each adapter's
+// non-interactive and permission-scoping flags (documented on the adapter
+// itself) are assumed supported by any version present, since none of the
+// three CLIs were available to verify against on the machine this was built
+// on. Once a real install is available, replace this with an actual
+// "--help" inspection (the same technique internal/orch/cli.go uses for
+// ORCH) that greps for the documented flags.
 func inspectBinary(ctx context.Context, e exec.Executor, name string) (Capabilities, error) {
 	path, err := e.LookPath(name)
 	if err != nil {
@@ -24,9 +25,10 @@ func inspectBinary(ctx context.Context, e exec.Executor, name string) (Capabilit
 
 	out, _ := e.Output(ctx, path, "--version")
 	return Capabilities{
-		Available:              true,
-		Version:                strings.TrimSpace(out),
-		SupportsNonInteractive: true,
+		Available:                 true,
+		Version:                   strings.TrimSpace(out),
+		SupportsNonInteractive:    true,
+		SupportsScopedPermissions: true,
 	}, nil
 }
 

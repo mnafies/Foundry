@@ -45,13 +45,20 @@ func describeExecution(rt *runtime.Runtime) Execution {
 	exec := Execution{Initialized: true}
 	for _, r := range runs {
 		var action string
-		switch r.Status {
-		case run.StatusPrepared:
+		displayStatus := string(r.Status)
+		switch {
+		case r.Status == run.StatusPrepared:
 			action = fmt.Sprintf("Review and, if appropriate, run: foundry run start %s --approve", r.ID)
-		case run.StatusFailed, run.StatusTimedOut:
+		case r.Status == run.StatusFailed, r.Status == run.StatusTimedOut:
 			action = fmt.Sprintf("Review the failure, then either resume (foundry run resume %s --approve) or investigate its evidence.", r.ID)
-		case run.StatusStopped:
+		case r.Status == run.StatusStopped:
 			action = fmt.Sprintf("Decide whether to resume: foundry run resume %s --approve", r.ID)
+		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeInterventionRequired:
+			displayStatus = string(run.OutcomeInterventionRequired)
+			action = fmt.Sprintf("Provider needs a human (%s); then: foundry run resume %s --approve", r.Result.InterventionReason, r.ID)
+		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeNoChanges:
+			displayStatus = string(run.OutcomeNoChanges)
+			action = fmt.Sprintf("No repository change was produced; review, then: foundry run resume %s --approve", r.ID)
 		default:
 			continue
 		}
@@ -59,7 +66,7 @@ func describeExecution(rt *runtime.Runtime) Execution {
 			break
 		}
 		exec.Items = append(exec.Items, ExecutionItem{
-			RunID: r.ID, TaskID: r.TaskID, Status: string(r.Status), RequiredAction: action,
+			RunID: r.ID, TaskID: r.TaskID, Status: displayStatus, RequiredAction: action,
 		})
 	}
 	return exec

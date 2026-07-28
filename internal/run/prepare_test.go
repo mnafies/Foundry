@@ -123,6 +123,19 @@ func TestPrepareRejectsUnavailableProvider(t *testing.T) {
 	}
 }
 
+func TestPrepareFailsPreflightWithoutScopedPermissions(t *testing.T) {
+	root := testProject(t)
+	tk, _ := withReadyTask(t, root)
+
+	fake := newFakeShellRunner()
+	fake.Capable.SupportsScopedPermissions = false
+	svc := newRunService(root, fakeRegistry(fake))
+
+	if _, err := svc.Prepare(context.Background(), tk.ID, PrepareOptions{}); !errors.Is(err, ErrUnsafePermissionMode) {
+		t.Errorf("error = %v, want ErrUnsafePermissionMode", err)
+	}
+}
+
 func TestPrepareRejectsDuplicateActiveRun(t *testing.T) {
 	root := testProject(t)
 	tk, _ := withReadyTask(t, root)
