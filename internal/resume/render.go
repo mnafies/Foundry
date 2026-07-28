@@ -83,6 +83,8 @@ func renderTerminal(b Briefing) string {
 	section(&out, "ORCH Integration")
 	out.WriteString(orchLines(b.Orch))
 
+	writeWorkTerminal(&out, b.Work)
+
 	section(&out, contextSection)
 	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
 
@@ -141,6 +143,8 @@ func renderMarkdown(b Briefing) string {
 	out.WriteString("\n## ORCH Integration\n\n")
 	out.WriteString(orchMarkdown(b.Orch))
 
+	out.WriteString(workMarkdown(b.Work))
+
 	out.WriteString("\n## Operational Rules\n\n")
 	for _, operatingRule := range b.Rules {
 		fmt.Fprintf(&out, "- %s\n", operatingRule)
@@ -174,8 +178,9 @@ func orchLines(o Orch) string {
 	}
 
 	fmt.Fprintf(&out, "Status: %s\n", o.Status)
-	if o.Version != "" {
-		fmt.Fprintf(&out, "ORCH version: %s\n", o.Version)
+	fmt.Fprintf(&out, "Installed ORCH version: %s\n", installedVersionLabel(o.InstalledVersion))
+	if o.SyncedVersion != "" {
+		fmt.Fprintf(&out, "Last synchronized ORCH version: %s\n", o.SyncedVersion)
 	}
 	fmt.Fprintf(&out, "Teams synchronized: %d\n", o.Teams)
 	fmt.Fprintf(&out, "Agents synchronized: %d\n", o.Agents)
@@ -200,8 +205,9 @@ func orchMarkdown(o Orch) string {
 	}
 
 	fmt.Fprintf(&out, "- Status: %s\n", o.Status)
-	if o.Version != "" {
-		fmt.Fprintf(&out, "- ORCH version: %s\n", o.Version)
+	fmt.Fprintf(&out, "- Installed ORCH version: %s\n", installedVersionLabel(o.InstalledVersion))
+	if o.SyncedVersion != "" {
+		fmt.Fprintf(&out, "- Last synchronized ORCH version: %s\n", o.SyncedVersion)
 	}
 	fmt.Fprintf(&out, "- Teams synchronized: %d\n", o.Teams)
 	fmt.Fprintf(&out, "- Agents synchronized: %d\n", o.Agents)
@@ -336,6 +342,17 @@ func singleLine(text string) string {
 func orNone(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "unknown"
+	}
+	return value
+}
+
+// installedVersionLabel renders the currently-detected ORCH version, or an
+// explicit "unavailable" — distinct from "unknown" — when detection was not
+// attempted or did not succeed, so it never reads as if the synchronized
+// version were repeated by omission.
+func installedVersionLabel(value string) string {
+	if value == "" {
+		return "unavailable"
 	}
 	return value
 }

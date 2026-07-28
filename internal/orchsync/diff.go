@@ -166,9 +166,23 @@ func mappedOrchIDs(mappings Mappings) map[string]bool {
 // StatusSummary is the integration's status view. It is distinct from a plan's
 // Summary, which counts operations.
 type StatusSummary struct {
-	Initialized  bool              `json:"initialized"`
-	Status       string            `json:"status"`
-	OrchVersion  string            `json:"orch_version"`
+	Initialized bool   `json:"initialized"`
+	Status      string `json:"status"`
+
+	// OrchVersion is the ORCH version this integration was last
+	// synchronized with — a fact recorded in state.yaml at the time of the
+	// last "orch init" or "orch sync", never overwritten merely by reading
+	// status. It answers "what did we sync against", not "what is running
+	// on this machine right now".
+	OrchVersion string `json:"orch_version"`
+
+	// InstalledVersion is the ORCH version currently detected on this host,
+	// populated only when refresh is requested (a live, read-only "orch
+	// --version" probe). It is empty — rendered as "unavailable" by callers
+	// — when refresh was not requested or the probe failed, which is a
+	// distinct, honest state from "no ORCH was ever synchronized".
+	InstalledVersion string `json:"installed_version,omitempty"`
+
 	Workspace    string            `json:"workspace"`
 	Direction    string            `json:"direction"`
 	LastPlanID   string            `json:"last_plan_id"`
@@ -225,7 +239,10 @@ func (s *Service) Status(ctx context.Context, refresh bool) (StatusSummary, erro
 			return summary, nil
 		}
 		summary.Capabilities = capabilities
-		summary.OrchVersion = capabilities.Version
+		// The currently-installed version is reported alongside the
+		// synchronized one, never in place of it: a stale sync is a fact
+		// worth seeing, not something a status read should paper over.
+		summary.InstalledVersion = capabilities.Version
 
 		diff, err := s.Diff(ctx)
 		if err == nil {

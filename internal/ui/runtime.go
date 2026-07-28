@@ -107,6 +107,9 @@ func (p *Printer) Status(s status.Status) {
 	p.heading("ORCH Integration")
 	p.orchIntegration(s.Orch)
 
+	p.heading("Work")
+	p.work(s.Work)
+
 	p.heading("Providers")
 	p.tools(s.Providers)
 
@@ -170,9 +173,43 @@ func (p *Printer) orchIntegration(orch status.OrchIntegration) {
 	}
 
 	p.field("Status", orch.Status)
+	p.field("Installed ORCH Version", installedVersionLabel(orch.InstalledVersion))
+	if orch.SyncedVersion != "" {
+		p.field("Last Synchronized ORCH Version", orch.SyncedVersion)
+	}
 	p.field("Teams", itoa(orch.Teams))
 	p.field("Agents", itoa(orch.Agents))
 	p.field("Drift", orch.Drift)
+}
+
+// work renders the status view of goals and tasks.
+func (p *Printer) work(w status.Work) {
+	switch {
+	case !w.Initialized:
+		p.line("%s %s", p.paint(symbolWarn, colorYellow), "Not initialized")
+		p.line("Run: foundry goal create --title <title>")
+		return
+	case !w.Healthy:
+		p.line("%s %s", p.paint(symbolMissing, colorRed), "Invalid")
+		if w.Detail != "" {
+			p.line("%s", p.dim(w.Detail))
+		}
+	default:
+		p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
+	}
+
+	p.field("Goals", itoa(w.ActiveGoals)+" active")
+	p.field("Tasks", itoa(w.TotalTasks)+" total")
+	p.field("Ready", itoa(w.Ready))
+	p.field("Assigned", itoa(w.Assigned))
+	p.field("In Progress", itoa(w.InProgress))
+	p.field("Blocked", itoa(w.Blocked))
+	p.field("In Review", itoa(w.InReview))
+	p.field("Completed", itoa(w.Completed))
+	if w.LatestPlanID != "" {
+		p.field("Latest Plan", w.LatestPlanID)
+		p.field("Plan Status", w.PlanStatus)
+	}
 }
 
 func (p *Printer) tools(tools []status.Tool) {

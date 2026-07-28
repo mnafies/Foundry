@@ -27,3 +27,14 @@ the people who made it — and add the decision to Foundry memory:
 ```sh
 foundry memory add decision --title "..." --content "..."
 ```
+
+## Tracking This Work in Foundry
+
+This roadmap is prose. Foundry's goal and task tracking turns it into
+actionable, dependency-ordered work:
+
+```sh
+foundry goal create --title "Define the first product milestone"
+foundry task create --goal <goal> --title "Define product scope" --type product
+foundry plan create --goal <goal>
+```

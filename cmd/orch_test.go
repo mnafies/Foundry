@@ -10,16 +10,23 @@ import (
 )
 
 // orchInitialized gives a test a project with a runtime, an organization and
-// one hired agent, as the working directory. It uses the real ORCH adapter,
-// so these tests only run meaningfully with ORCH installed and are skipped
-// otherwise — the deterministic behaviour is covered in internal/orchsync
-// with a fake adapter.
+// one hired agent, as the working directory. It drives the real ORCH
+// adapter (internal/orch.CLI) against a deterministic fake ORCH binary
+// (cmd/orch_fake_test.go), so this exercises the genuine subprocess and
+// JSON-parsing path — argument construction, decoding, error handling —
+// without depending on a real ORCH install, and without ever skipping.
 func orchInitialized(t *testing.T) string {
 	t.Helper()
-	requireOrch(t)
+	installFakeOrch(t)
 
 	root := orgInitialized(t)
-	if _, err := execute(t, "org", "hire", "backend", "--provider", "codex"); err != nil {
+	// The shell provider is used instead of an AI provider so hiring never
+	// depends on which tools happen to be installed on the machine running
+	// the test: an AI provider that is not installed is hired inactive
+	// (correctly), but an inactive agent is then skipped by ORCH
+	// synchronization — and the provider choice itself is not what any of
+	// these tests assert on.
+	if _, err := execute(t, "org", "hire", "backend", "--provider", "shell"); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := execute(t, "orch", "init"); err != nil {
@@ -41,15 +48,25 @@ func commitEverything(t *testing.T, root string) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+
+	// inRepo only creates an empty .git marker directory — enough for
+	// project.Discover to find a root, but not a real repository a commit
+	// can land in. Turn it into one here, scoped to the tests that actually
+	// commit. This is checked, not unconditional: commitEverything runs more
+	// than once per test, and re-running "git init" over an existing real
+	// repository is safe, but blindly removing .git first would destroy the
+	// first commit's history before the second one ever lands.
+	if _, err := os.Stat(filepath.Join(root, ".git", "HEAD")); err != nil {
+		if err := os.RemoveAll(filepath.Join(root, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		run("init", "-q")
+		run("config", "user.name", "Foundry Test")
+		run("config", "user.email", "test@foundry.invalid")
+	}
+
 	run("add", "-A")
 	run("commit", "-q", "-m", "checkpoint")
-}
-
-func requireOrch(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("orch"); err != nil {
-		t.Skip("orch is not installed; skipping (deterministic behaviour is covered by internal/orchsync)")
-	}
 }
 
 func TestOrchCommandHierarchyIsWired(t *testing.T) {

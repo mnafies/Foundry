@@ -13,6 +13,7 @@ import (
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/state"
 	"github.com/mnafies/foundry/internal/storage"
+	"github.com/mnafies/foundry/internal/work"
 )
 
 // initializeRuntime creates and customizes the generated project's Foundry
@@ -44,7 +45,21 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 	if err := initializeOrch(ctx, root, spec, opts); err != nil {
 		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
 	}
+	if err := initializeWork(root); err != nil {
+		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
+	}
 	return nil
+}
+
+// initializeWork scaffolds the project's goal/task/plan storage.
+//
+// It creates the directory structure and default policy config only — no
+// goal or task is created here. Deciding what to build is the project
+// owner's first real act, not something generation should invent on their
+// behalf.
+func initializeWork(root string) error {
+	_, err := work.NewRepository(root).Ensure()
+	return err
 }
 
 // initializeOrch wires the ORCH execution backend into a generated project.
