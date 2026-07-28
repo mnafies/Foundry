@@ -50,6 +50,11 @@ type Options struct {
 	// NoGit is refused for this release: the runtime requires a repository.
 	NoGit bool
 
+	// NoOrganization skips creating the project's AI organization. The
+	// project still works; "foundry org" commands stay unavailable until
+	// "foundry org init" is run by hand.
+	NoOrganization bool
+
 	// WorkingDir is the directory relative paths resolve against.
 	WorkingDir string
 

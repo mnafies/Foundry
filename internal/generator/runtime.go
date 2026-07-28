@@ -7,6 +7,7 @@ import (
 
 	"github.com/mnafies/foundry/internal/constitution"
 	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/project"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/state"
@@ -36,7 +37,34 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 	if err := seedMemory(root, spec, opts); err != nil {
 		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
 	}
+	if err := initializeOrganization(ctx, root, spec, opts); err != nil {
+		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
+	}
 	return nil
+}
+
+// initializeOrganization founds the generated project's AI organization,
+// through the organization service rather than by writing its files here.
+//
+// It hires nobody: a generated project gets the structure to employ AI
+// engineers, and the decision about who to employ stays with its owner.
+func initializeOrganization(ctx context.Context, root string, spec Specification, opts Options) error {
+	if !spec.Runtime.Organization {
+		return nil
+	}
+
+	service := organization.NewService(root, organization.Options{
+		Clock: opts.clock(),
+		IDs:   opts.ids(),
+		Exec:  opts.executor(),
+	})
+
+	_, err := service.Init(ctx, organization.InitOptions{
+		Name:            organization.DefaultName(spec.Project.Name),
+		Mission:         "Build and maintain " + spec.Project.Name + ": " + spec.Project.Description,
+		DefaultProvider: string(spec.Runtime.Provider),
+	})
+	return err
 }
 
 // customizeRuntime rewrites the generated runtime documents to describe this

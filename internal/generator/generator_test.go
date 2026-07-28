@@ -11,6 +11,7 @@ import (
 	"github.com/mnafies/foundry/internal/clock"
 	"github.com/mnafies/foundry/internal/exec"
 	"github.com/mnafies/foundry/internal/id"
+	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/storage"
 )
@@ -433,5 +434,62 @@ func assertNoStagingLeftovers(t *testing.T, parent string) {
 		if strings.HasPrefix(entry.Name(), stagingPrefix) || strings.HasPrefix(entry.Name(), backupPrefix) {
 			t.Errorf("temporary directory %q was left behind in %s", entry.Name(), parent)
 		}
+	}
+}
+
+func TestGeneratedProjectHasAnOrganization(t *testing.T) {
+	result := generateProject(t, testOptions(t, newFakeHost()))
+	root := result.Project.Directory
+
+	for _, rel := range []string{
+		".foundry/organization/organization.yaml",
+		".foundry/organization/roles.yaml",
+		".foundry/organization/departments.yaml",
+		".foundry/organization/agents/.gitkeep",
+	} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+			t.Errorf("generated project is missing %s", rel)
+		}
+	}
+
+	service := organization.NewService(root, organization.Options{Availability: organization.Availability{}})
+	snapshot, err := service.Load()
+	if err != nil {
+		t.Fatalf("organization does not load: %v", err)
+	}
+
+	if snapshot.Organization.Organization.Name != "SecureLens AI Engineering" {
+		t.Errorf("organization name = %q", snapshot.Organization.Organization.Name)
+	}
+	// The organization belongs to the generated project.
+	rt, err := runtime.Open(root, runtime.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Organization.Organization.ProjectID != rt.Project.ID {
+		t.Error("the organization is not linked to the project")
+	}
+	// A generated project starts unstaffed: hiring is the owner's decision.
+	if len(snapshot.Agents) != 0 {
+		t.Errorf("generation hired %d agents, want none", len(snapshot.Agents))
+	}
+	if report := service.Validate(context.Background()); !report.Valid() {
+		t.Errorf("generated organization is invalid: %s", report.FirstFailure())
+	}
+}
+
+func TestNoOrganizationSkipsIt(t *testing.T) {
+	opts := testOptions(t, newFakeHost())
+	opts.NoOrganization = true
+
+	result := generateProject(t, opts)
+	root := result.Project.Directory
+
+	if _, err := os.Stat(filepath.Join(root, ".foundry", "organization")); err == nil {
+		t.Error("an organization was created despite --no-organization")
+	}
+	// The runtime is still valid: the organization is an optional extension.
+	if report := runtime.ValidateRuntime(root); !report.Valid() {
+		t.Errorf("runtime invalid without an organization: %+v", report.Failures())
 	}
 }

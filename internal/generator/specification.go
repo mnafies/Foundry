@@ -137,6 +137,11 @@ type DeploymentSpec struct {
 type RuntimeSpec struct {
 	Provider     Provider     `json:"provider"`
 	Orchestrator Orchestrator `json:"orchestrator"`
+
+	// Organization reports whether the project is generated with an AI
+	// organization. It is on by default: a project that manages AI engineers
+	// should start with somewhere to put them.
+	Organization bool `json:"organization"`
 }
 
 // GitSpec describes repository initialization.
@@ -212,7 +217,7 @@ func BuildSpecification(opts Options) (Specification, error) {
 		},
 		Stack:      stackSpec(stack),
 		Deployment: deploymentSpec(deployment, names),
-		Runtime:    RuntimeSpec{Provider: provider, Orchestrator: orchestrator},
+		Runtime:    RuntimeSpec{Provider: provider, Orchestrator: orchestrator, Organization: !opts.NoOrganization},
 		Git:        GitSpec{Enabled: true, DefaultBranch: DefaultBranch},
 	}, nil
 }

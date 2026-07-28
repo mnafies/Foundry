@@ -15,6 +15,7 @@ import (
 	"github.com/mnafies/foundry/internal/exec"
 	"github.com/mnafies/foundry/internal/git"
 	"github.com/mnafies/foundry/internal/memory"
+	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/status"
 )
@@ -55,17 +56,18 @@ const MaxEntriesPerCategory = 10
 // Briefing is the typed, stable shape of a resume. It is the schema of
 // "foundry resume --format json".
 type Briefing struct {
-	Version   int      `json:"version"`
-	Project   Project  `json:"project"`
-	State     State    `json:"state"`
-	Git       git.Info `json:"git"`
-	Context   string   `json:"context"`
-	Decisions []Item   `json:"decisions"`
-	Facts     []Item   `json:"facts"`
-	Lessons   []Item   `json:"lessons"`
-	Rules     []string `json:"operational_rules"`
-	Runtime   Runtime  `json:"runtime"`
-	NextStep  string   `json:"recommended_next_action"`
+	Version      int          `json:"version"`
+	Project      Project      `json:"project"`
+	State        State        `json:"state"`
+	Git          git.Info     `json:"git"`
+	Context      string       `json:"context"`
+	Decisions    []Item       `json:"decisions"`
+	Facts        []Item       `json:"facts"`
+	Lessons      []Item       `json:"lessons"`
+	Rules        []string     `json:"operational_rules"`
+	Organization Organization `json:"organization"`
+	Runtime      Runtime      `json:"runtime"`
+	NextStep     string       `json:"recommended_next_action"`
 }
 
 // Project identifies the project being resumed.
@@ -91,6 +93,29 @@ type Item struct {
 	Title   string   `json:"title"`
 	Content string   `json:"content"`
 	Tags    []string `json:"tags,omitempty"`
+}
+
+// Organization is the AI organization a session is joining.
+//
+// A new session needs to know who else is working on this project, what they
+// are for, and what the review policy is — otherwise it behaves like the only
+// engineer in the company.
+type Organization struct {
+	Initialized    bool         `json:"initialized"`
+	Name           string       `json:"name,omitempty"`
+	ActiveAgents   int          `json:"active_agents"`
+	ReviewRequired bool         `json:"review_required"`
+	Team           []TeamMember `json:"team,omitempty"`
+	Detail         string       `json:"detail,omitempty"`
+}
+
+// TeamMember is one AI engineer in the briefing.
+type TeamMember struct {
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	Provider   string `json:"provider"`
+	Manager    string `json:"manager,omitempty"`
+	Department string `json:"department,omitempty"`
 }
 
 // Runtime reports the engines available to the session.
@@ -151,12 +176,13 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 			Sprint:    rt.State.CurrentSprint,
 			Goal:      rt.State.CurrentGoal,
 		},
-		Git:       git.NewInspector(opts.Exec, rt.Layout.Root).Inspect(ctx, opts.CommitLimit),
-		Context:   rt.Context,
-		Decisions: items(entries[memory.Decision]),
-		Facts:     items(entries[memory.Fact]),
-		Lessons:   items(entries[memory.Lesson]),
-		Rules:     constitution.Rules(rt.Constitution, MaxRules),
+		Git:          git.NewInspector(opts.Exec, rt.Layout.Root).Inspect(ctx, opts.CommitLimit),
+		Context:      rt.Context,
+		Decisions:    items(entries[memory.Decision]),
+		Facts:        items(entries[memory.Fact]),
+		Lessons:      items(entries[memory.Lesson]),
+		Rules:        constitution.Rules(rt.Constitution, MaxRules),
+		Organization: describeOrganization(ctx, rt, opts),
 		Runtime: Runtime{
 			Providers:    current.Providers,
 			Orchestrator: current.Orchestrator,
@@ -164,6 +190,59 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		},
 		NextStep: nextStep(current, rt),
 	}, nil
+}
+
+// describeOrganization gathers the organization for a briefing.
+//
+// An absent organization is reported plainly; a malformed one refuses to be
+// summarised, because a briefing that invents a team is worse than one that
+// says it cannot read the file.
+func describeOrganization(ctx context.Context, rt *runtime.Runtime, opts Options) Organization {
+	service := organization.NewService(rt.Layout.Root, organization.Options{Exec: opts.Exec})
+
+	initialized, err := service.Initialized()
+	if err != nil {
+		return Organization{Detail: err.Error()}
+	}
+	if !initialized {
+		return Organization{}
+	}
+
+	snapshot, err := service.Load()
+	if err != nil {
+		return Organization{Initialized: true, Detail: "organization files could not be read: " + err.Error()}
+	}
+	if report := service.Validate(ctx); !report.Valid() {
+		return Organization{
+			Initialized: true,
+			Name:        snapshot.Organization.Organization.Name,
+			Detail:      "organization is invalid: " + report.FirstFailure(),
+		}
+	}
+
+	out := Organization{
+		Initialized:    true,
+		Name:           snapshot.Organization.Organization.Name,
+		ReviewRequired: snapshot.Organization.Policies.RequireReview,
+	}
+
+	roster := snapshot.Roster()
+	for _, a := range snapshot.ActiveAgents() {
+		member := TeamMember{
+			Name:       a.Name,
+			Role:       a.Role,
+			Provider:   a.Provider.Display(),
+			Department: snapshot.Departments.Name(a.Department),
+		}
+		if a.ReportsTo != "" {
+			if manager, ok := roster.ByID(a.ReportsTo); ok {
+				member.Manager = manager.Name
+			}
+		}
+		out.Team = append(out.Team, member)
+	}
+	out.ActiveAgents = len(out.Team)
+	return out
 }
 
 func describeProject(rt *runtime.Runtime) string {

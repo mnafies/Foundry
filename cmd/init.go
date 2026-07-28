@@ -69,6 +69,7 @@ behind.`,
 	flags.BoolVar(&opts.DryRun, "dry-run", false, "plan the generation without writing anything")
 	flags.BoolVar(&opts.Force, "force", false, "generate into a non-empty directory, backing up replaced files")
 	flags.BoolVar(&opts.NoGit, "no-git", false, "skip Git initialization (reserved for a future release)")
+	flags.BoolVar(&opts.NoOrganization, "no-organization", false, "skip creating the AI organization")
 	flags.BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 
 	return initCmd

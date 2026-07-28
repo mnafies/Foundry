@@ -42,6 +42,7 @@ them to work building software autonomously.`,
 		newVersionCommand(),
 		newRuntimeCommand(),
 		newMemoryCommand(),
+		newOrgCommand(),
 		newStatusCommand(),
 		newResumeCommand(),
 	)

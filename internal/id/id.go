@@ -14,6 +14,8 @@ const (
 	PrefixProject = "prj_"
 	PrefixMemory  = "mem_"
 	PrefixRun     = "run_"
+	PrefixOrg     = "org_"
+	PrefixAgent   = "agt_"
 )
 
 // entropyBytes yields 128 bits of randomness per identifier — the same
