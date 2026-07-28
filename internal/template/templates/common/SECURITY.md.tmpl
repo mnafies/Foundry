@@ -1,0 +1,40 @@
+# Security
+
+## Supported Versions
+
+{{.Project.Name}} is pre-release. Only the `main` branch receives fixes.
+
+| Version | Supported |
+| --- | --- |
+| main | yes |
+| older tags | no |
+
+## Reporting a Vulnerability
+
+Report suspected vulnerabilities privately to the project maintainers. Do not
+open a public issue for an unfixed vulnerability.
+
+Include what you did, what happened, and what you expected. A minimal
+reproduction is worth more than a long description.
+
+## Secret Handling
+
+- Never commit secrets, tokens or credentials.
+- Configuration comes from the environment; `.env` is git-ignored.
+- `.env.example` documents the variables and holds no real values.
+- Secrets are never written to logs, errors or generated files.
+
+## Dependency Policy
+
+- Prefer the standard library; every dependency is a liability someone must
+  maintain.
+- Justify each new dependency in a decision record.
+- Keep dependencies current and remove unused ones.
+
+## Secure Development Rules
+
+- Validate untrusted input at the boundary, including paths and configuration.
+- Reject paths that escape their intended directory.
+- Invoke external tools with argument arrays, never through a shell string.
+- Apply least privilege to containers, files and CI permissions.
+- Treat stored data as data: never execute it.

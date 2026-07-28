@@ -1,0 +1,108 @@
+// Package config turns the process environment into typed configuration.
+//
+// It is read once, at startup. Nothing else in {{.Project.Name}} reads the
+// environment, so configuration is explicit wherever it is used.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// ErrInvalidConfig reports configuration the service will not start with.
+var ErrInvalidConfig = errors.New("invalid configuration")
+
+// Defaults applied when a variable is unset or empty.
+const (
+	DefaultAppEnv   = "development"
+	DefaultPort     = {{.Deployment.InternalPort}}
+	DefaultLogLevel = "info"
+)
+
+// MaxPort is the highest valid TCP port.
+const MaxPort = 65535
+
+// LookupFunc reads one environment variable. os.LookupEnv satisfies it; tests
+// supply their own map so they never mutate the process environment.
+type LookupFunc func(key string) (string, bool)
+
+// Config is the service's typed configuration.
+type Config struct {
+	AppEnv   string
+	Port     int
+	LogLevel string
+}
+
+// Load reads configuration, applying defaults and validating what it finds.
+//
+// Values are never logged here: configuration may grow to carry secrets, and
+// the safe habit is cheaper than the incident.
+func Load(lookup LookupFunc) (Config, error) {
+	if lookup == nil {
+		return Config{}, fmt.Errorf("%w: no environment to read", ErrInvalidConfig)
+	}
+
+	cfg := Config{
+		AppEnv:   valueOr(lookup, "APP_ENV", DefaultAppEnv),
+		LogLevel: strings.ToLower(valueOr(lookup, "LOG_LEVEL", DefaultLogLevel)),
+	}
+
+	port, err := port(lookup)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Port = port
+
+	if !validLogLevel(cfg.LogLevel) {
+		return Config{}, fmt.Errorf("%w: LOG_LEVEL %q (want debug, info, warn or error)",
+			ErrInvalidConfig, cfg.LogLevel)
+	}
+	return cfg, nil
+}
+
+// Address is the listen address for the configured port.
+func (c Config) Address() string {
+	return ":" + strconv.Itoa(c.Port)
+}
+
+// Production reports whether the service is running in a production
+// environment, for behaviour that must differ there.
+func (c Config) Production() bool {
+	return strings.EqualFold(c.AppEnv, "production")
+}
+
+func port(lookup LookupFunc) (int, error) {
+	raw := valueOr(lookup, "PORT", "")
+	if raw == "" {
+		return DefaultPort, nil
+	}
+
+	parsed, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%w: PORT %q is not a number", ErrInvalidConfig, raw)
+	}
+	// Port 0 is valid and useful: it asks the OS for a free port, which is how
+	// tests bind without fighting over a fixed one.
+	if parsed < 0 || parsed > MaxPort {
+		return 0, fmt.Errorf("%w: PORT %d is outside 0-%d", ErrInvalidConfig, parsed, MaxPort)
+	}
+	return parsed, nil
+}
+
+func valueOr(lookup LookupFunc, key, fallback string) string {
+	if value, ok := lookup(key); ok && strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	return fallback
+}
+
+func validLogLevel(level string) bool {
+	switch level {
+	case "debug", "info", "warn", "error":
+		return true
+	default:
+		return false
+	}
+}

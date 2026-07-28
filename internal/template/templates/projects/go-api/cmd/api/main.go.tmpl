@@ -1,0 +1,23 @@
+// Command api runs the {{.Project.Name}} HTTP service.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"{{.Project.Module}}/internal/app"
+)
+
+func main() {
+	// The entry point owns signals and exit codes; everything else is app's.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := app.Run(ctx, os.Stdout, os.LookupEnv); err != nil {
+		fmt.Fprintf(os.Stderr, "{{.Project.Slug}}: %v\n", err)
+		os.Exit(1)
+	}
+}

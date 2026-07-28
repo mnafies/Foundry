@@ -1,0 +1,29 @@
+# Roadmap
+
+## Current Phase
+
+Inception — establishing the initial {{.Project.Name}} foundation.
+
+## Milestone v0.1
+
+- [ ] Confirm the product definition in `PRODUCT.md`
+- [ ] Implement the first end-to-end capability{{if eq .Stack.Type "go-api"}}
+- [ ] Keep `GET /health` working as the deployment contract{{end}}
+- [ ] Keep the quality gates green
+
+## Near-Term Work
+
+Work that follows directly from v0.1, once the foundation holds.
+
+## Later Work
+
+Work that is clearly valuable but not yet scheduled.
+
+## Explicitly Deferred
+
+Decisions deliberately postponed. Record why here, so the reasoning survives
+the people who made it — and add the decision to Foundry memory:
+
+```sh
+foundry memory add decision --title "..." --content "..."
+```

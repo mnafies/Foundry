@@ -1,0 +1,32 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Build artifacts{{if eq .Stack.Type "go-api"}}
+bin/
+dist/
+*.exe
+*.test{{end}}
+
+# Coverage
+coverage.out
+coverage.html
+*.cover
+
+# Editors and IDEs
+.idea/
+*.swp
+*.swo
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Temporary files
+tmp/
+*.tmp
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

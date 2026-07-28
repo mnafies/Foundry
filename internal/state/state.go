@@ -30,6 +30,9 @@ type Phase string
 
 // Known phases.
 const (
+	// PhaseInception is where a freshly generated project starts: the shape
+	// exists, the product does not yet.
+	PhaseInception  Phase = "inception"
 	PhaseFoundation Phase = "foundation"
 	PhaseBuild      Phase = "build"
 	PhaseHardening  Phase = "hardening"

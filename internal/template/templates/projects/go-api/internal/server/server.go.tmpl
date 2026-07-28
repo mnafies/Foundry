@@ -1,0 +1,66 @@
+// Package server holds HTTP infrastructure: timeouts, startup and graceful
+// shutdown. It knows nothing about {{.Project.Name}}'s features.
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+// Timeouts. A server without them will eventually be held open by a slow or
+// hostile client until it runs out of connections.
+const (
+	ReadHeaderTimeout = 5 * time.Second
+	ReadTimeout       = 15 * time.Second
+	WriteTimeout      = 30 * time.Second
+	IdleTimeout       = 60 * time.Second
+
+	// ShutdownTimeout bounds how long in-flight requests may take to drain.
+	ShutdownTimeout = 15 * time.Second
+)
+
+// New builds an HTTP server with safe defaults.
+func New(address string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              address,
+		Handler:           handler,
+		ReadHeaderTimeout: ReadHeaderTimeout,
+		ReadTimeout:       ReadTimeout,
+		WriteTimeout:      WriteTimeout,
+		IdleTimeout:       IdleTimeout,
+	}
+}
+
+// Run serves until ctx is cancelled, then drains in-flight requests.
+//
+// A closed server is a normal outcome of shutdown, not an error worth
+// reporting to the caller.
+func Run(ctx context.Context, srv *http.Server, logger *slog.Logger) error {
+	errs := make(chan error, 1)
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errs <- err
+			return
+		}
+		errs <- nil
+	}()
+
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+		logger.Info("shutting down", slog.Duration("timeout", ShutdownTimeout))
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	return <-errs
+}

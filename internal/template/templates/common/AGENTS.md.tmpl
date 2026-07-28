@@ -1,0 +1,85 @@
+# AI Engineer Operating Guide
+
+This guide applies to every AI engineer working on {{.Project.Name}} — Claude
+Code, Codex, Gemini, ORCH agents and any provider added later. It is
+provider-neutral by design.
+
+## Required reading order
+
+1. `.foundry/constitution.md` — binding project rules
+2. `.foundry/context/current.md` — the current objective and blockers
+3. `PRODUCT.md` — what the project is for
+4. `docs/architecture.md` — how it is structured
+5. `ROADMAP.md` — what comes next
+
+Or get all of it at once:
+
+```sh
+foundry resume --format markdown
+```
+
+## Repository boundaries
+
+- `.foundry/` is Foundry-managed project state. Change it through Foundry
+  commands, not by hand-editing YAML, except for `constitution.md` and
+  `context/current.md`, which are yours to edit.
+- Generated documentation is a starting point: improve it as the project
+  becomes real.
+- Never introduce machine-specific absolute paths.
+- Never add credentials, tokens or `.env` files.
+
+## Architecture rules
+{{if eq .Stack.Type "go-api"}}
+- Application startup stays in `cmd/api`.
+- Business logic stays under `internal/`.
+- `GET /health` must keep working: it is the deployment contract.{{if eq .Deployment.Type "docker-compose"}}
+- Local and containerised startup must stay equivalent.{{end}}
+{{else}}
+- Establish structure deliberately; record it in `docs/architecture.md`.
+{{end}}
+- Isolate side effects behind seams the project can fake in tests.
+- Avoid cyclic dependencies and catch-all utility packages.
+
+## Quality gates
+{{if eq .Stack.Type "go-api"}}
+Run before reporting completion:
+
+```sh
+make check   # gofmt verification, go test ./..., go vet ./...
+```
+{{else}}
+Define the project's quality gates as soon as it has code, and document them
+here.
+{{end}}
+A change that fails a gate is not done.
+
+## Security rules
+
+- Validate untrusted input at the boundary.
+- Reject paths that escape their intended directory.
+- Invoke tools with argument arrays, never through a shell string.
+- Never log secrets or configuration values that may contain them.
+- Never execute data the project stores.
+
+## Change management
+
+- Work on a branch. Keep commits focused and explain why.
+- Never rewrite shared history or force-push.
+- Record material decisions:
+
+```sh
+foundry memory add decision --title "..." --content "..."
+```
+
+- Update `.foundry/context/current.md` when the current objective changes.
+
+## Expected completion report
+
+State plainly:
+
+1. What was implemented.
+2. Which quality gates ran, and their exact results.
+3. What was deliberately not done, and why.
+4. Known limitations.
+
+Never report success when validation failed.

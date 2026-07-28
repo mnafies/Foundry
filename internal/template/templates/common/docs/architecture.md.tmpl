@@ -1,0 +1,65 @@
+# Architecture
+
+## Overview
+
+{{.Project.Name}} — {{.Project.Description}}
+{{if eq .Stack.Type "go-api"}}
+An HTTP service written in Go, using only the standard library. It reads its
+configuration from the environment, serves a health endpoint, and shuts down
+gracefully.
+
+## Layers
+
+| Package | Responsibility |
+| --- | --- |
+| `cmd/api` | process entry point: signal handling, exit codes |
+| `internal/app` | composition: config, logger, routes, server lifecycle |
+| `internal/config` | typed configuration from the environment |
+| `internal/server` | HTTP infrastructure: timeouts, graceful shutdown |
+| `internal/health` | the health endpoint |
+
+Dependencies flow one way: `cmd → app → config, server, feature packages`.
+No package under `internal/` imports `cmd`.
+
+## Configuration
+
+Configuration is read once, at startup, into a typed struct. Nothing reads the
+environment afterwards.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `APP_ENV` | `development` | deployment environment |
+| `PORT` | `{{.Deployment.InternalPort}}` | HTTP listen port |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+## HTTP surface
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | liveness and identity |
+
+`GET /health` returns `200` and:
+
+```json
+{"status":"ok","service":"{{.Project.Slug}}","version":"dev"}
+```
+
+It is the deployment contract{{if eq .Deployment.Type "docker-compose"}}, used by the container health check{{end}}. Keep it working.
+
+## Lifecycle
+
+1. `main` installs a signal-aware context.
+2. `app.Run` loads configuration and builds the logger, routes and server.
+3. The server runs until the context is cancelled.
+4. Shutdown drains in-flight requests, with a bounded timeout.
+{{else}}
+This project has no application code yet. Record structural decisions here as
+they are made, and keep this document ahead of the code rather than behind it.
+{{end}}
+## Decisions
+
+Architectural decisions live in `docs/adr/` and in Foundry memory:
+
+```sh
+foundry memory list --category decision
+```

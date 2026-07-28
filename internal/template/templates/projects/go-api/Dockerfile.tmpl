@@ -1,0 +1,42 @@
+# {{.Project.Name}} — production image.
+# Build: docker build -t {{.Project.Slug}} .
+
+FROM golang:{{.Stack.LanguageVersion}}-alpine AS build
+
+WORKDIR /src
+
+# Module files first: dependency resolution is cached until they change.
+COPY go.mod ./
+RUN go mod download
+
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=linux go build \
+	-trimpath \
+	-ldflags="-s -w" \
+	-o /out/{{.Project.Slug}} \
+	./cmd/api
+
+FROM alpine:3.20 AS runtime
+
+# curl is present for the health check only.
+RUN apk add --no-cache ca-certificates curl \
+	&& adduser -D -u 10001 -h /nonexistent -s /sbin/nologin app
+
+# The runtime image carries the binary and nothing else — no source, no
+# toolchain, no shell history.
+COPY --from=build /out/{{.Project.Slug}} /usr/local/bin/{{.Project.Slug}}
+
+USER app
+WORKDIR /
+
+ENV APP_ENV=production \
+	PORT={{.Deployment.InternalPort}} \
+	LOG_LEVEL=info
+
+EXPOSE {{.Deployment.InternalPort}}
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+	CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
+
+ENTRYPOINT ["{{.Project.Slug}}"]

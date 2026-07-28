@@ -1,0 +1,65 @@
+# Development
+
+## Prerequisites
+{{if eq .Stack.Type "go-api"}}
+- Go {{.Stack.LanguageVersion}} or newer{{if eq .Deployment.Type "docker-compose"}}
+- Docker with Compose (optional, for the containerised stack){{end}}
+{{else}}
+No toolchain is required yet.
+{{end}}
+- Git
+- [Foundry](https://github.com/mnafies/foundry) (optional, for project state)
+
+## Setup
+{{if eq .Stack.Type "go-api"}}
+```sh
+cp .env.example .env
+make run
+```
+
+## Everyday commands
+
+```sh
+make run     # run the API locally
+make test    # run tests
+make vet     # static analysis
+make fmt     # format the code
+make check   # everything the CI gate runs
+make build   # build ./bin/{{.Project.Slug}}
+```
+
+Scripts are available directly:
+
+```sh
+./scripts/dev.sh    # run the application
+./scripts/test.sh   # format check, tests, vet
+```
+{{if eq .Deployment.Type "docker-compose"}}
+## Containers
+
+```sh
+make docker-build
+make docker-up
+make docker-down
+```
+
+The Compose stack exposes the API on `${PORT:-{{.Deployment.InternalPort}}}`.
+{{end}}
+## Testing
+
+Tests use the standard library only. They must not depend on the network, a
+fixed port, wall-clock timing or tools the machine may not have. Use
+`httptest` for handlers, and inject dependencies rather than reaching for
+globals.
+{{else}}
+This project has no build tooling yet. Add it alongside the first code that
+needs it, and document it here.
+{{end}}
+## Project state
+
+```sh
+foundry status                    # where the project stands
+foundry runtime validate          # verify the Foundry runtime
+foundry resume --format markdown  # brief an AI session
+foundry memory add decision --title "..." --content "..."
+```
