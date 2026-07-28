@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mnafies/foundry/internal/storage"
+	"github.com/mnafies/foundry/internal/task"
 )
 
 func TestResumeRequiresApproval(t *testing.T) {
@@ -75,5 +76,39 @@ func TestResumeRetriesInSameWorktreeAndIncrementsAttempt(t *testing.T) {
 	}
 	if !strings.Contains(promptText, "Resume Note") || !strings.Contains(promptText, "fixed the flaky bit") {
 		t.Errorf("prompt.md missing resume note:\n%s", promptText)
+	}
+}
+
+func TestResumeDoesNotCallTaskStartAgain(t *testing.T) {
+	root := testProject(t)
+	fake := newFakeShellRunner()
+	fake.ExitCode = 1
+	prepared, tk := prepareOne(t, root, fake)
+	svc := newRunService(root, fakeRegistry(fake))
+
+	if _, err := svc.Start(context.Background(), prepared.ID, StartOptions{Approve: true}); err != nil {
+		t.Fatalf("first Start() error = %v", err)
+	}
+
+	// The first start already moved the task to in_progress; resuming must
+	// not call task.Service.Start a second time (it would reject an
+	// already-in_progress task and produce a spurious warning every resume).
+	fake.ExitCode = 0
+	resumed, err := svc.Resume(context.Background(), prepared.ID, ResumeOptions{Approve: true})
+	if err != nil {
+		t.Fatalf("Resume() error = %v", err)
+	}
+	for _, w := range resumed.Warnings {
+		if strings.Contains(w, "task status not updated") {
+			t.Errorf("Resume() produced a spurious task-start warning: %q", w)
+		}
+	}
+
+	reloaded, err := newTaskService(root).Show(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Task.Status != task.StatusInProgress {
+		t.Errorf("task status = %s, want in_progress", reloaded.Task.Status)
 	}
 }

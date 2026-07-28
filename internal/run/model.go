@@ -85,6 +85,13 @@ type ExecutionState struct {
 	Timeout         time.Duration `yaml:"timeout" json:"timeout"`
 	StopRequestedAt *time.Time    `yaml:"stop_requested_at" json:"stop_requested_at"`
 	Attempt         int           `yaml:"attempt" json:"attempt"`
+
+	// EnvironmentKeys names which of config.yaml's allowlisted environment
+	// variables were present when the subprocess started — names only,
+	// never values. The subprocess itself always received the full
+	// environment regardless of this list; this field is evidence metadata,
+	// not a record of what was passed.
+	EnvironmentKeys []string `yaml:"environment_keys,omitempty" json:"environment_keys,omitempty"`
 }
 
 // ApprovalState records who approved what, and when.

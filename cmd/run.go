@@ -236,15 +236,27 @@ func newRunLogsCommand() *cobra.Command {
 	var (
 		opts   run.LogsOptions
 		asJSON bool
+		stderr bool
+		stdout bool
 	)
 
 	logsCmd := &cobra.Command{
 		Use:   "logs <run-id-or-latest>",
 		Short: "Show a run's captured stdout/stderr",
 		Example: `  foundry run logs latest
-  foundry run logs latest --tail 100 --stream stdout`,
+  foundry run logs latest --tail 100 --stream stdout
+  foundry run logs latest --stderr`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// --stderr/--stdout are shorthands for --stream; when given,
+			// they take precedence over --stream so "--stderr" alone is
+			// always enough, without also having to pass --stream stderr.
+			switch {
+			case stderr:
+				opts.Stream = "stderr"
+			case stdout:
+				opts.Stream = "stdout"
+			}
 			service, err := runService()
 			if err != nil {
 				return runFailure(cmd, asJSON, err)
@@ -263,6 +275,8 @@ func newRunLogsCommand() *cobra.Command {
 
 	flags := logsCmd.Flags()
 	flags.StringVar(&opts.Stream, "stream", "", "stdout, stderr, or empty for both")
+	flags.BoolVar(&stderr, "stderr", false, "shorthand for --stream stderr")
+	flags.BoolVar(&stdout, "stdout", false, "shorthand for --stream stdout")
 	flags.IntVar(&opts.Tail, "tail", 0, "show only the last N lines per stream")
 	flags.BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 	return logsCmd

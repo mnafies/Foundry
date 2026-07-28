@@ -37,19 +37,7 @@ func TestStopEndsARunningRun(t *testing.T) {
 	// Give Start a moment to reach Running before stopping it.
 	waitForStatus(t, svc, run.ID, StatusRunning)
 
-	// Start releases its setup lock right after the run becomes visibly
-	// Running on disk; Stop may briefly race that release, so retry on a
-	// lock error rather than treating it as a hard failure.
-	var stopResult StopResult
-	var err error
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		stopResult, err = svc.Stop(context.Background(), run.ID, StopOptions{Reason: "no longer needed", GracePeriod: 50 * time.Millisecond})
-		if err == nil || !errors.Is(err, ErrLocked) || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	stopResult, err := stopWithRetry(t, svc, run.ID)
 	if err != nil {
 		t.Fatalf("Stop() error = %v", err)
 	}
@@ -71,4 +59,22 @@ func waitForStatus(t *testing.T, svc *Service, runID string, want Status) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("run %s never reached status %s", runID, want)
+}
+
+// stopWithRetry calls Stop, retrying on ErrLocked: Start releases its setup
+// lock right after the run becomes visibly Running on disk, and a caller
+// that just observed "Running" via waitForStatus may briefly race that
+// release.
+func stopWithRetry(t *testing.T, svc *Service, runID string) (StopResult, error) {
+	t.Helper()
+	var result StopResult
+	var err error
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		result, err = svc.Stop(context.Background(), runID, StopOptions{Reason: "no longer needed", GracePeriod: 50 * time.Millisecond})
+		if err == nil || !errors.Is(err, ErrLocked) || time.Now().After(deadline) {
+			return result, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

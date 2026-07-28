@@ -47,13 +47,30 @@ type GitConfig struct {
 
 // ExecutionConfig bounds what a provider subprocess can do and see.
 type ExecutionConfig struct {
-	DefaultTimeout              time.Duration `yaml:"default_timeout" json:"default_timeout"`
-	StopGracePeriod             time.Duration `yaml:"stop_grace_period" json:"stop_grace_period"`
-	MaximumConcurrentRuns       int           `yaml:"maximum_concurrent_runs" json:"maximum_concurrent_runs"`
-	AllowNetwork                bool          `yaml:"allow_network" json:"allow_network"`
-	AllowShellProvider          bool          `yaml:"allow_shell_provider" json:"allow_shell_provider"`
-	CaptureEnvironmentAllowlist []string      `yaml:"capture_environment_allowlist" json:"capture_environment_allowlist"`
-	MaximumLogBytes             int64         `yaml:"maximum_log_bytes" json:"maximum_log_bytes"`
+	DefaultTimeout        time.Duration `yaml:"default_timeout" json:"default_timeout"`
+	StopGracePeriod       time.Duration `yaml:"stop_grace_period" json:"stop_grace_period"`
+	MaximumConcurrentRuns int           `yaml:"maximum_concurrent_runs" json:"maximum_concurrent_runs"`
+	AllowNetwork          bool          `yaml:"allow_network" json:"allow_network"`
+	AllowShellProvider    bool          `yaml:"allow_shell_provider" json:"allow_shell_provider"`
+
+	// CaptureEnvironmentAllowlist does NOT restrict what a provider
+	// subprocess receives — the subprocess always inherits this process's
+	// full environment (os.Environ()), exactly as it would if an operator
+	// ran the provider CLI directly in their own shell, so a provider's own
+	// authentication (an API key, a config file path, a credential helper)
+	// keeps working without Foundry having to know its name.
+	//
+	// This list instead names which environment variable KEYS (never
+	// values) may be recorded as metadata in a run's evidence — e.g. to
+	// note that PATH or GOPATH were set, without ever writing what they were
+	// set to. It must only ever contain safe, non-secret variable names;
+	// never add a credential or token variable here; doing so would still
+	// leak nothing today (only key names are ever persisted), but the
+	// intent of this field is metadata, not secrets, and it must stay that
+	// way for whatever reads it next.
+	CaptureEnvironmentAllowlist []string `yaml:"capture_environment_allowlist" json:"capture_environment_allowlist"`
+
+	MaximumLogBytes int64 `yaml:"maximum_log_bytes" json:"maximum_log_bytes"`
 }
 
 // ContextConfig controls what run prepare gathers into context.md.

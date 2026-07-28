@@ -103,6 +103,9 @@ func (s *Service) Stop(ctx context.Context, ref string, opts StopOptions) (StopR
 		return StopResult{}, err
 	}
 	_ = AppendEvent(dir, Event{Time: finishedAt, Type: "stopped", Message: "Run stopped: " + opts.Reason})
+	if err := persistResult(dir, run, finishedAt); err != nil {
+		result.Warnings = append(result.Warnings, "result.yaml not written: "+err.Error())
+	}
 
 	s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
 		Title:   "Run manually stopped",

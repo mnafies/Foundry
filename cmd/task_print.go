@@ -132,6 +132,22 @@ func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run)
 		if active != nil {
 			fmt.Fprintf(out, "- Active: %s (%s)\n", active.ID, active.Status)
 		}
+		if recommendation := runRecommendation(latest); recommendation != "" {
+			fmt.Fprintf(out, "- Recommended: %s\n", recommendation)
+		}
+	}
+}
+
+// runRecommendation suggests the next run command for a task's latest run,
+// when its status calls for an operator decision.
+func runRecommendation(latest run.Run) string {
+	switch latest.Status {
+	case run.StatusFailed, run.StatusTimedOut, run.StatusStopped:
+		return fmt.Sprintf("foundry run resume %s --approve", latest.ID)
+	case run.StatusPrepared:
+		return fmt.Sprintf("foundry run start %s --approve", latest.ID)
+	default:
+		return ""
 	}
 }
 

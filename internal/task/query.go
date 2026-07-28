@@ -1,6 +1,9 @@
 package task
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+)
 
 // Filter narrows a listing.
 type Filter struct {
@@ -79,6 +82,16 @@ func (s *Service) Show(reference string) (ShowResult, error) {
 	for _, t := range tasks {
 		if t.ID == reference || t.Slug == reference {
 			ready, reasons := Readiness(t, tasks)
+			// Readiness alone only checks dependencies; it says nothing
+			// about the task's own current status. A task that is already
+			// in_progress, blocked, in review, completed, cancelled, or
+			// archived is not "ready to start" no matter how satisfied its
+			// dependencies are — only Ready and Assigned tasks can actually
+			// be started (task.Service.Start accepts exactly those two).
+			if t.Status != StatusReady && t.Status != StatusAssigned {
+				ready = false
+				reasons = append([]string{fmt.Sprintf("task is %s; only ready or assigned tasks can start", t.Status)}, reasons...)
+			}
 			return ShowResult{Task: t, Ready: ready, Reasons: reasons}, nil
 		}
 	}

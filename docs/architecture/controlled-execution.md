@@ -23,7 +23,7 @@ release, and ADR 0017–0019 for why it works the way it does.
 │       ├── stderr.log         # captured provider stderr
 │       ├── events.jsonl       # append-only lifecycle event log
 │       ├── evidence.yaml      # git diff/commits, exit code, test claims, notes
-│       ├── result.yaml        # reserved for a future structured provider result
+│       ├── result.yaml        # structured outcome, written whenever a run finishes
 │       └── snapshots/         # reserved for future point-in-time captures
 └── worktrees/
     └── run_<id>/              # the run's isolated Git worktree (created by "run prepare")
@@ -212,6 +212,23 @@ operator is making about what they ran — it is never executed by Foundry;
 state; without it, evidence is additive (new tests/notes accumulate; Git
 fields are captured once and kept).
 
+## Result persistence
+
+`result.yaml` is written every time a run reaches succeeded, failed,
+timed_out, or stopped (and would be for cancelled, once something actually
+cancels a run — no code path does yet). It is a structured, standalone
+snapshot (status, attempt, provider, exit code, start/finish times, and the
+same `Result` fields embedded in `run.yaml`) — reading it alone answers "how
+did this run end" without needing `run.yaml` too. `foundry run validate`
+reports its absence on an older run as an informational compatibility note,
+never a failure: a run written before this existed, or by an older Foundry
+version, remains fully valid and readable.
+
+`foundry run resume` snapshots the attempt that just ended — its
+`result.yaml`, `stdout.log`, and `stderr.log` — into `snapshots/` before
+resetting the run for another attempt, so retrying a run never silently
+discards what a previous attempt produced.
+
 ## Task integration
 
 A run and its task are linked by ID (`run.task_id`), never merged into one
@@ -260,11 +277,20 @@ at `foundry run show <id>` for the rest.
 
 ## Security controls
 
-- No credentials are ever stored on a run or inspected from a provider's
-  authentication state; a `Runner` only sees `ExecutionSpec.Env`, itself
-  built from an explicit allowlist (`config.yaml`'s
-  `execution.capture_environment_allowlist`, default `PATH`, `HOME`,
-  `GOPATH`, `GOMODCACHE`).
+- The provider subprocess always inherits this process's full environment
+  (`os.Environ()`) — exactly what it would see if an operator ran the
+  provider CLI directly in their own shell. Foundry does not maintain a list
+  of every provider's auth variable name to forward selectively; the
+  provider authenticates itself, the same way it would outside Foundry
+  entirely.
+- Foundry itself never stores or inspects a credential value. What IS
+  bounded is what Foundry *writes about* the environment: `config.yaml`'s
+  `execution.capture_environment_allowlist` (default `PATH`, `HOME`,
+  `GOPATH`, `GOMODCACHE`) names which environment variable **keys** —
+  never values — may be recorded as evidence metadata
+  (`run.execution.environment_keys`, `evidence.yaml`'s
+  `environment_keys`). This list must only ever contain safe, non-secret
+  variable names; it has no effect on what the subprocess itself receives.
 - Every adapter passes its prompt as a single command-line argument; nothing
   in `internal/runner` builds a command through shell string
   concatenation.

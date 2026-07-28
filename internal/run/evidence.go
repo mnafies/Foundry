@@ -27,6 +27,12 @@ type Evidence struct {
 	Provider string `yaml:"provider" json:"provider"`
 	ExitCode *int   `yaml:"exit_code" json:"exit_code"`
 
+	// EnvironmentKeys names which allowlisted environment variables were
+	// present when the provider ran — names only, never values. This is
+	// metadata about the run's environment, not a record of the (always
+	// fully inherited) environment the subprocess actually received.
+	EnvironmentKeys []string `yaml:"environment_keys,omitempty" json:"environment_keys,omitempty"`
+
 	StartedAt  *time.Time `yaml:"started_at" json:"started_at"`
 	FinishedAt *time.Time `yaml:"finished_at" json:"finished_at"`
 
@@ -82,6 +88,7 @@ func (s *Service) Evidence(ctx context.Context, ref string, opts EvidenceOptions
 	ev.ExitCode = run.Execution.ExitCode
 	ev.StartedAt = run.Execution.StartedAt
 	ev.FinishedAt = run.Execution.FinishedAt
+	ev.EnvironmentKeys = run.Execution.EnvironmentKeys
 	ev.StdoutLog = Rel(StdoutFile)
 	ev.StderrLog = Rel(StderrFile)
 

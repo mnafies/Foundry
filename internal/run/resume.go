@@ -46,6 +46,14 @@ func (s *Service) Resume(ctx context.Context, ref string, opts ResumeOptions) (S
 		return StartResult{}, err
 	}
 
+	// Preserve the attempt that just ended — its result.yaml, stdout.log
+	// and stderr.log — under snapshots/ before anything below starts
+	// overwriting or appending to them. Resume must never silently lose a
+	// prior attempt's evidence.
+	if err := snapshotAttempt(dir, run.Execution.Attempt); err != nil {
+		return StartResult{}, fmt.Errorf("preserving attempt %d's logs and result: %w", run.Execution.Attempt, err)
+	}
+
 	now := s.clock.Now().UTC()
 	run.Execution.Attempt++
 	run.Execution.PID = nil

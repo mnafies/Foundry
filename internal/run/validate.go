@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/mnafies/foundry/internal/storage"
 )
@@ -135,6 +136,21 @@ func (s *Service) validateOne(run Run, seenActiveTask map[string]string) Validat
 	case StatusSucceeded, StatusFailed, StatusTimedOut:
 		if run.Execution.ExitCode == nil && run.Status != StatusTimedOut {
 			report.fail("process state", "terminal status with no recorded exit code")
+		}
+	}
+
+	// result.yaml is written for every run that finishes from this release
+	// on; a run that finished before this existed (or was written by an
+	// older Foundry version) is still a perfectly valid, readable run — its
+	// absence is reported so it's visible, but it never fails validation.
+	switch run.Status {
+	case StatusSucceeded, StatusFailed, StatusTimedOut, StatusStopped, StatusCancelled:
+		if dir, err := s.repo.RunDir(run.ID); err == nil {
+			if exists, _ := storage.Exists(filepath.Join(dir, ResultFile)); exists {
+				report.pass("result persistence", "result.yaml present")
+			} else {
+				report.pass("result persistence", "no result.yaml (older run; compatibility)")
+			}
 		}
 	}
 

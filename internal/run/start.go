@@ -166,13 +166,21 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	}
 	defer stderr.Close()
 
+	// The subprocess always inherits this process's full environment —
+	// exactly what it would see if an operator ran the provider CLI
+	// directly in their own shell, so its own authentication (an API key,
+	// a config file path, a credential helper) keeps working without
+	// Foundry having to know its name or ever touching its value.
+	// CaptureEnvironmentAllowlist plays no part in this: it only names
+	// which variable KEYS may later be recorded, as names only, in evidence.
 	spec := runner.ExecutionSpec{
 		Prompt:  string(promptBytes),
 		WorkDir: worktreeAbs,
 		Timeout: timeout,
-		Env:     allowlistedEnv(cfg.Execution.CaptureEnvironmentAllowlist),
+		Env:     os.Environ(),
 	}
 	cmd, cmdErr := rnr.BuildCommand(spec)
+	run.Execution.EnvironmentKeys = presentAllowlistedKeys(cfg.Execution.CaptureEnvironmentAllowlist)
 
 	proc, err := rnr.Start(ctx, spec, runner.ExecutionIO{
 		Stdout: newLimitedWriter(stdout, cfg.Execution.MaximumLogBytes),
@@ -186,6 +194,9 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 		run.UpdatedAt = now
 		_ = s.repo.Save(run)
 		_ = AppendEvent(dir, Event{Time: now, Type: "failed", Message: "provider failed to start: " + err.Error()})
+		if resultErr := persistResult(dir, run, now); resultErr != nil {
+			result.Warnings = append(result.Warnings, "result.yaml not written: "+resultErr.Error())
+		}
 		s.remember(rt, &result.Warnings, memory.Fact, memory.Input{
 			Title:   "Provider failed to start",
 			Content: fmt.Sprintf("Run %s for task %s failed to start %s: %v", run.ID, run.TaskID, run.Execution.Provider, err),
@@ -220,10 +231,16 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	releaseLock()
 
 	// The task moves to in_progress only now — after the process is
-	// confirmed to have actually started, never before.
-	taskSvc := task.NewService(s.root, task.Options{Clock: s.clock, IDs: s.ids})
-	if _, err := taskSvc.Start(t.ID, task.StartOptions{Force: true}); err != nil {
-		result.Warnings = append(result.Warnings, "task status not updated: "+err.Error())
+	// confirmed to have actually started, never before. On a resume, the
+	// task is already in_progress from the first start; calling task.Start
+	// again would be both redundant and rejected by task.Service.Start
+	// (which only accepts Ready/Assigned), producing a spurious warning on
+	// every single resume. Only the first start needs to make this call.
+	if t.Status == task.StatusReady || t.Status == task.StatusAssigned {
+		taskSvc := task.NewService(s.root, task.Options{Clock: s.clock, IDs: s.ids})
+		if _, err := taskSvc.Start(t.ID, task.StartOptions{Force: true}); err != nil {
+			result.Warnings = append(result.Warnings, "task status not updated: "+err.Error())
+		}
 	}
 
 	exitResult, waitErr := proc.Wait(ctx)
@@ -266,6 +283,9 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 		return StartResult{}, err
 	}
 	_ = AppendEvent(dir, Event{Time: finishedAt, Type: string(run.Status), Message: "Provider finished", ExitCode: &exitCode})
+	if err := persistResult(dir, run, finishedAt); err != nil {
+		result.Warnings = append(result.Warnings, "result.yaml not written: "+err.Error())
+	}
 
 	switch run.Status {
 	case StatusTimedOut:
@@ -295,14 +315,16 @@ func (s *Service) Start(ctx context.Context, ref string, opts StartOptions) (Sta
 	return result, nil
 }
 
-// allowlistedEnv resolves only the named environment variables from this
-// process's own environment. A Runner never sees anything not on this list.
-func allowlistedEnv(allowlist []string) []string {
-	var env []string
+// presentAllowlistedKeys reports which allowlisted variable NAMES are set in
+// this process's environment — names only, never values. It exists purely
+// to populate evidence metadata; it has no bearing on what a subprocess
+// receives, which is always the full environment.
+func presentAllowlistedKeys(allowlist []string) []string {
+	var keys []string
 	for _, key := range allowlist {
-		if value, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+value)
+		if _, ok := os.LookupEnv(key); ok {
+			keys = append(keys, key)
 		}
 	}
-	return env
+	return keys
 }
