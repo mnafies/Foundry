@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
 )
 
@@ -49,7 +50,7 @@ func printTaskList(cmd *cobra.Command, tasks []task.Task) {
 	tw.Flush()
 }
 
-func printTaskDetail(cmd *cobra.Command, result task.ShowResult) {
+func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run) {
 	out := cmd.OutOrStdout()
 	t := result.Task
 	fmt.Fprintf(out, "%s (%s)\n", t.Title, t.ID)
@@ -115,6 +116,43 @@ func printTaskDetail(cmd *cobra.Command, result task.ShowResult) {
 	fmt.Fprintf(out, "\nReady to start: %v\n", result.Ready)
 	for _, reason := range result.Reasons {
 		fmt.Fprintf(out, "- %s\n", reason)
+	}
+
+	if len(runs) > 0 {
+		latest := runs[0]
+		var active *run.Run
+		for i := range runs {
+			if runs[i].Status.Active() {
+				active = &runs[i]
+				break
+			}
+		}
+		fmt.Fprintln(out, "\nRuns:")
+		fmt.Fprintf(out, "- Latest: %s (%s)\n", latest.ID, latest.Status)
+		if active != nil {
+			fmt.Fprintf(out, "- Active: %s (%s)\n", active.ID, active.Status)
+		}
+		if recommendation := runRecommendation(latest); recommendation != "" {
+			fmt.Fprintf(out, "- Recommended: %s\n", recommendation)
+		}
+	}
+}
+
+// runRecommendation suggests the next run command for a task's latest run,
+// when its status calls for an operator decision.
+func runRecommendation(latest run.Run) string {
+	switch {
+	case latest.Status == run.StatusPrepared:
+		return fmt.Sprintf("foundry run start %s --approve", latest.ID)
+	case run.EffectiveResumable(latest):
+		// Covers failed, stopped, and a lifecycle-succeeded run whose
+		// classified Outcome (intervention_required, no_changes) says the
+		// work is not actually done yet — decided by the same resolver
+		// "run resume" itself uses, so this recommendation is never wrong
+		// about whether resuming would actually be accepted.
+		return fmt.Sprintf("foundry run resume %s --approve", latest.ID)
+	default:
+		return ""
 	}
 }
 

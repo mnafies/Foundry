@@ -10,6 +10,7 @@ import (
 	"github.com/mnafies/foundry/internal/orchsync"
 	"github.com/mnafies/foundry/internal/organization"
 	"github.com/mnafies/foundry/internal/project"
+	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/runtime"
 	"github.com/mnafies/foundry/internal/state"
 	"github.com/mnafies/foundry/internal/storage"
@@ -48,6 +49,9 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 	if err := initializeWork(root); err != nil {
 		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
 	}
+	if err := initializeExecution(root); err != nil {
+		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
+	}
 	return nil
 }
 
@@ -59,6 +63,15 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 // behalf.
 func initializeWork(root string) error {
 	_, err := work.NewRepository(root).Ensure()
+	return err
+}
+
+// initializeExecution scaffolds the project's controlled-execution run
+// store: config.yaml, an empty index, and the runs/worktrees/locks
+// directories. It never creates a run — a generated project is never handed
+// a fake, pre-existing execution history.
+func initializeExecution(root string) error {
+	_, err := run.NewRepository(root).Ensure()
 	return err
 }
 

@@ -192,6 +192,38 @@ All goal, task, and plan commands support `--json`.
 
 See [docs/architecture/work-management.md](docs/architecture/work-management.md).
 
+### Run a task under controlled execution
+
+```sh
+foundry run prepare define-securelens-mvp-product-scope
+foundry run show latest
+foundry run start latest --approve
+foundry run status latest
+foundry run logs latest --tail 100
+foundry run evidence latest
+foundry run validate latest
+```
+
+```sh
+foundry run status | list | show | logs | stop | resume | evidence | validate | cleanup
+```
+
+`run prepare` validates the task, its dependencies, its assignee, and the
+resolved provider's availability, then creates an isolated Git worktree and
+branch and assembles `prompt.md`/`context.md` — it never invokes a provider
+and never changes the task's own status. `run start` is the only command
+that actually invokes a provider, and it refuses to run without
+`--approve`; v0.1 runs it in the foreground only, so the command blocks
+until the provider exits, times out, or `run stop` (run from another
+terminal) ends it. A run finishing — even successfully — never merges,
+pushes, opens a pull request, deploys, or completes its task on its own:
+that remains an explicit `foundry task complete` (or `run resume`, or `run
+cleanup --approve`) away.
+
+All run commands support `--json`.
+
+See [docs/architecture/controlled-execution.md](docs/architecture/controlled-execution.md).
+
 ### Inspect the machine
 
 ```bash
@@ -292,7 +324,7 @@ foundry --version
 ├── constitution.md      # the rules every AI engineer follows (yours to edit)
 ├── memory/              # decisions.yaml, facts.yaml, lessons.yaml
 ├── context/current.md   # what is happening right now (yours to edit)
-├── runs/                # ephemeral, git-ignored
+├── runs/                # controlled-execution run store: config, index, runs/, worktrees/, locks/
 └── locks/               # ephemeral, git-ignored
 ```
 
@@ -306,6 +338,7 @@ clone should carry the project's identity with it.
 - [AI organization](docs/architecture/ai-organization.md)
 - [ORCH adapter](docs/architecture/orch-adapter.md)
 - [Work management](docs/architecture/work-management.md)
+- [Controlled provider execution](docs/architecture/controlled-execution.md)
 - [ADR 0001: Project-local runtime](docs/adr/0001-project-local-runtime.md)
 - [ADR 0002: YAML state store](docs/adr/0002-yaml-state-store.md)
 - [ADR 0003: Human-editable constitution](docs/adr/0003-human-editable-constitution.md)
@@ -322,6 +355,9 @@ clone should carry the project's identity with it.
 - [ADR 0014: Project-local goals and tasks](docs/adr/0014-project-local-goals-and-tasks.md)
 - [ADR 0015: Dependency-driven execution plans](docs/adr/0015-dependency-driven-execution-plans.md)
 - [ADR 0016: Planning without provider execution](docs/adr/0016-planning-without-provider-execution.md)
+- [ADR 0017: Explicit approval before provider execution](docs/adr/0017-explicit-approval-before-provider-execution.md)
+- [ADR 0018: Isolated worktree per execution run](docs/adr/0018-isolated-worktree-per-execution-run.md)
+- [ADR 0019: Provider runs do not complete tasks](docs/adr/0019-provider-runs-do-not-complete-tasks.md)
 
 ## Development
 

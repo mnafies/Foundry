@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mnafies/foundry/internal/project"
+	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
 )
 
@@ -167,10 +168,11 @@ func newTaskShowCommand() *cobra.Command {
 			if err != nil {
 				return taskFailure(cmd, asJSON, err)
 			}
+			runs := taskRuns(result.Task.ID)
 			if asJSON {
-				return writeJSON(cmd, taskShowJSON(result))
+				return writeJSON(cmd, taskShowJSON(result, runs))
 			}
-			printTaskDetail(cmd, result)
+			printTaskDetail(cmd, result, runs)
 			return nil
 		},
 	}
@@ -473,6 +475,19 @@ func newTaskCancelCommand() *cobra.Command {
 			if err != nil {
 				return taskFailure(cmd, asJSON, err)
 			}
+			resolved, err := service.Show(args[0])
+			if err != nil {
+				return taskFailure(cmd, asJSON, err)
+			}
+			if !opts.Force {
+				for _, r := range taskRuns(resolved.Task.ID) {
+					if r.Status.Active() {
+						return taskFailure(cmd, asJSON, fmt.Errorf(
+							"%w: task %s has an active run (%s); stop it or pass --force",
+							task.ErrInvalidTransition, resolved.Task.ID, r.ID))
+					}
+				}
+			}
 			result, err := service.Cancel(args[0], opts)
 			if err != nil {
 				return taskFailure(cmd, asJSON, err)
@@ -520,6 +535,26 @@ func newTaskValidateCommand() *cobra.Command {
 	}
 	validateCmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 	return validateCmd
+}
+
+// taskRuns looks up a task's controlled-execution runs for "task show". It
+// degrades to nil on any error: an absent or unreadable run store must never
+// break showing the task itself, since runs are an optional extension.
+func taskRuns(taskID string) []run.Run {
+	root, err := project.DiscoverFromWD()
+	if err != nil {
+		return nil
+	}
+	service := run.NewService(root, run.Options{})
+	initialized, err := service.Initialized()
+	if err != nil || !initialized {
+		return nil
+	}
+	runs, err := service.List(run.ListFilter{TaskID: taskID})
+	if err != nil {
+		return nil
+	}
+	return runs
 }
 
 // taskFailure renders a failure: structured in JSON mode, ordinary otherwise.

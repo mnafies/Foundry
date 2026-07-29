@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
 )
 
@@ -39,14 +40,20 @@ func taskListJSON(tasks []task.Task) any {
 	}{taskResultVersion, "success", tasks, len(tasks)}
 }
 
-func taskShowJSON(result task.ShowResult) any {
+func taskShowJSON(result task.ShowResult, runs []run.Run) any {
+	recommendation := ""
+	if len(runs) > 0 {
+		recommendation = runRecommendation(runs[0])
+	}
 	return struct {
-		Version int       `json:"version"`
-		Status  string    `json:"status"`
-		Task    task.Task `json:"task"`
-		Ready   bool      `json:"ready"`
-		Reasons []string  `json:"blocked_reasons,omitempty"`
-	}{taskResultVersion, "success", result.Task, result.Ready, result.Reasons}
+		Version               int       `json:"version"`
+		Status                string    `json:"status"`
+		Task                  task.Task `json:"task"`
+		Ready                 bool      `json:"ready"`
+		Reasons               []string  `json:"blocked_reasons,omitempty"`
+		Runs                  []run.Run `json:"runs,omitempty"`
+		RecommendedRunCommand string    `json:"recommended_run_command,omitempty"`
+	}{taskResultVersion, "success", result.Task, result.Ready, result.Reasons, runs, recommendation}
 }
 
 func taskUpdateJSON(result task.UpdateResult) any {
