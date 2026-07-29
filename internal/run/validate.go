@@ -205,11 +205,22 @@ func (s *Service) validateInto(report *ValidationReport, run Run, seenActiveTask
 			report.fail("worktree path", err.Error())
 		} else {
 			report.pass("worktree path", abs)
-			if run.Status.Active() {
+			switch {
+			case run.Status.Active():
 				if exists, existsErr := storage.Exists(abs); existsErr != nil || !exists {
 					report.fail("worktree presence", "worktree missing for an active run")
 				} else {
 					report.pass("worktree presence", "present")
+				}
+			case run.Status == StatusCleaned:
+				// Cleanup's own job is removing the worktree; canonical
+				// metadata (Status: cleaned) claims it did. An absent
+				// worktree confirms that; one still present on disk is a
+				// policy violation worth surfacing, not silently ignored.
+				if exists, existsErr := storage.Exists(abs); existsErr == nil && exists {
+					report.fail("worktree presence", "run is cleaned, but its worktree still exists on disk")
+				} else {
+					report.pass("worktree presence", "absent (cleaned)")
 				}
 			}
 		}

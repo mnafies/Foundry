@@ -147,9 +147,21 @@ func printRunSummary(out io.Writer, r run.Run) {
 	fmt.Fprintf(tw, "ID\t%s\n", r.ID)
 	fmt.Fprintf(tw, "Task\t%s\n", r.TaskID)
 	fmt.Fprintf(tw, "Status\t%s\n", displayStatus(r))
+	// Work Outcome is shown as its own line, distinct from Status: a
+	// cleaned-up run's Status is "cleaned" (what Foundry did to the run),
+	// while its Outcome ("succeeded", from before cleanup) is still the
+	// audit-relevant record of what the work amounted to. Neither is
+	// allowed to overwrite the other.
+	if r.Result.Outcome != "" {
+		fmt.Fprintf(tw, "Work Outcome\t%s\n", r.Result.Outcome)
+	}
 	fmt.Fprintf(tw, "Agent\t%s (%s)\n", r.Agent.Slug, r.Agent.Provider)
 	fmt.Fprintf(tw, "Branch\t%s\n", r.Git.Branch)
-	fmt.Fprintf(tw, "Worktree\t%s\n", r.Git.Worktree)
+	if r.Status == run.StatusCleaned {
+		fmt.Fprintf(tw, "Worktree\tremoved\n")
+	} else {
+		fmt.Fprintf(tw, "Worktree\t%s\n", r.Git.Worktree)
+	}
 	if r.Execution.PID != nil {
 		fmt.Fprintf(tw, "PID\t%d\n", *r.Execution.PID)
 	}

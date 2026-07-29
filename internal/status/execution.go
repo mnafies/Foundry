@@ -28,6 +28,12 @@ type Execution struct {
 	InterventionRequired int `json:"intervention_required"`
 	NoChanges            int `json:"no_changes"`
 
+	// Cleaned counts runs whose worktree has been removed via "run
+	// cleanup" — a lifecycle fact, independent of whatever work Outcome
+	// the run finished with. A cleaned run is never also counted in
+	// Succeeded, Failed, or Running.
+	Cleaned int `json:"cleaned"`
+
 	LatestRunID  string `json:"latest_run_id,omitempty"`
 	LatestTask   string `json:"latest_task_id,omitempty"`
 	LatestStatus string `json:"latest_status,omitempty"`
@@ -81,6 +87,8 @@ func describeExecution(rt *runtime.Runtime) Execution {
 			exec.Succeeded++
 		case r.Status == run.StatusFailed || r.Status == run.StatusTimedOut:
 			exec.Failed++
+		case r.Status == run.StatusCleaned:
+			exec.Cleaned++
 		}
 	}
 	if len(runs) > 0 {
@@ -92,7 +100,7 @@ func describeExecution(rt *runtime.Runtime) Execution {
 		}
 		exec.LatestRunID = latest.ID
 		exec.LatestTask = latest.TaskID
-		exec.LatestStatus = string(latest.Status)
+		exec.LatestStatus = run.EffectiveStatus(latest)
 	}
 	return exec
 }
