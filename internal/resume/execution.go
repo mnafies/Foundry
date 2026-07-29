@@ -45,20 +45,20 @@ func describeExecution(rt *runtime.Runtime) Execution {
 	exec := Execution{Initialized: true}
 	for _, r := range runs {
 		var action string
-		displayStatus := string(r.Status)
+		// EffectiveStatus/EffectiveResumable are the same resolver "run
+		// resume" itself uses to decide eligibility — recommending an
+		// action here that resume would then refuse is exactly the
+		// inconsistency this package must not reintroduce.
+		displayStatus := run.EffectiveStatus(r)
 		switch {
 		case r.Status == run.StatusPrepared:
 			action = fmt.Sprintf("Review and, if appropriate, run: foundry run start %s --approve", r.ID)
-		case r.Status == run.StatusFailed, r.Status == run.StatusTimedOut:
-			action = fmt.Sprintf("Review the failure, then either resume (foundry run resume %s --approve) or investigate its evidence.", r.ID)
-		case r.Status == run.StatusStopped:
-			action = fmt.Sprintf("Decide whether to resume: foundry run resume %s --approve", r.ID)
-		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeInterventionRequired:
-			displayStatus = string(run.OutcomeInterventionRequired)
+		case r.Status == run.StatusTimedOut:
+			action = fmt.Sprintf("Review the timeout and its evidence: foundry run evidence %s", r.ID)
+		case r.Result.InterventionReason != "" && run.EffectiveResumable(r):
 			action = fmt.Sprintf("Provider needs a human (%s); then: foundry run resume %s --approve", r.Result.InterventionReason, r.ID)
-		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeNoChanges:
-			displayStatus = string(run.OutcomeNoChanges)
-			action = fmt.Sprintf("No repository change was produced; review, then: foundry run resume %s --approve", r.ID)
+		case run.EffectiveResumable(r):
+			action = fmt.Sprintf("Decide whether to resume: foundry run resume %s --approve", r.ID)
 		default:
 			continue
 		}

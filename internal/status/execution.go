@@ -59,19 +59,25 @@ func describeExecution(rt *runtime.Runtime) Execution {
 
 	exec := Execution{Initialized: true, Healthy: true, Total: len(runs)}
 	for _, r := range runs {
+		// Bucketing goes through EffectiveStatus — the same resolver
+		// display, reconciliation, and resume eligibility use — so a run
+		// counted here as intervention_required/no_changes is never also
+		// shown as "succeeded" somewhere else for the same run.
 		switch {
 		case r.Status == run.StatusPrepared || r.Status == run.StatusApproved:
 			exec.Prepared++
 		case r.Status == run.StatusStarting || r.Status == run.StatusRunning || r.Status == run.StatusStopping:
 			exec.Running++
-		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeInterventionRequired:
+		case run.EffectiveStatus(r) == string(run.OutcomeInterventionRequired):
 			exec.InterventionRequired++
-		case r.Status == run.StatusSucceeded && r.Result.Outcome == run.OutcomeNoChanges:
+		case run.EffectiveStatus(r) == string(run.OutcomeNoChanges):
 			exec.NoChanges++
 		case r.Status == run.StatusSucceeded:
-			// Runs written before Outcome existed have an empty Outcome and
-			// are, by definition, counted as succeeded — reconciliation is
-			// what corrects a genuinely false one.
+			// A run whose Outcome is empty (never started to classify one,
+			// or a genuinely finished legacy run) or explicitly Succeeded
+			// both fall here — EffectiveStatus already resolved either
+			// case to "succeeded" above having not matched the two cases
+			// before this one.
 			exec.Succeeded++
 		case r.Status == run.StatusFailed || r.Status == run.StatusTimedOut:
 			exec.Failed++

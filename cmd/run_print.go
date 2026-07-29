@@ -133,18 +133,13 @@ func printRunCleaned(cmd *cobra.Command, result run.CleanupResult) {
 	printWarnings(out, result.Warnings)
 }
 
-// displayStatus is what "run status"/"run show" print as a run's Status —
-// its classified work Outcome once one has been assigned (which can differ
-// from a bare exit code: intervention_required, no_changes, ...), falling
-// back to the lifecycle Status for a run still prepared/approved/running,
-// which has no Outcome yet. This is deliberate: printing r.Status alone
-// would show "succeeded" for a run that only exited zero without actually
-// finishing its work.
+// displayStatus is what "run status"/"run show" print as a run's Status.
+// It is a thin wrapper over the package's own canonical resolver
+// (run.EffectiveStatus) — every display path goes through the same
+// function so it can never disagree with resume eligibility or
+// reconciliation about what a run's status actually is.
 func displayStatus(r run.Run) string {
-	if r.Result.Outcome != "" {
-		return string(r.Result.Outcome)
-	}
-	return string(r.Status)
+	return run.EffectiveStatus(r)
 }
 
 func printRunSummary(out io.Writer, r run.Run) {

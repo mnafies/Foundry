@@ -99,6 +99,39 @@ func TestRunJSONExposesProcessWorkAndAcceptanceSeparately(t *testing.T) {
 	}
 }
 
+func TestJSONEffectiveStatusMatchesHumanReadableDisplayStatus(t *testing.T) {
+	exitCode := 0
+	r := run.Run{
+		ID:        "run_test",
+		TaskID:    "tsk_test",
+		Status:    run.StatusSucceeded,
+		Execution: run.ExecutionState{Provider: "claude", ExitCode: &exitCode},
+		Result:    run.Result{Outcome: run.OutcomeInterventionRequired, Acceptance: run.AcceptanceUnverified},
+	}
+
+	humanReadable := displayStatus(r)
+
+	data, err := json.Marshal(runJSON(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Run struct {
+			EffectiveStatus string `json:"effective_status"`
+		} `json:"run"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded.Run.EffectiveStatus != humanReadable {
+		t.Errorf("JSON effective_status = %q, human-readable displayStatus = %q; must match", decoded.Run.EffectiveStatus, humanReadable)
+	}
+	if humanReadable != string(run.OutcomeInterventionRequired) {
+		t.Fatalf("test setup: displayStatus = %q, want intervention_required", humanReadable)
+	}
+}
+
 func TestRunPrepareHelpDocumentsExpectationOverrides(t *testing.T) {
 	out, err := execute(t, "run", "prepare", "--help")
 	if err != nil {

@@ -142,14 +142,14 @@ func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run)
 // when its status calls for an operator decision.
 func runRecommendation(latest run.Run) string {
 	switch {
-	case latest.Status == run.StatusFailed, latest.Status == run.StatusTimedOut, latest.Status == run.StatusStopped:
-		return fmt.Sprintf("foundry run resume %s --approve", latest.ID)
 	case latest.Status == run.StatusPrepared:
 		return fmt.Sprintf("foundry run start %s --approve", latest.ID)
-	case latest.Status == run.StatusSucceeded && latest.Result.Outcome.Resumable():
-		// A process that exited zero but whose work Outcome is still
-		// resumable (intervention_required, no_changes) is not actually
-		// done — recommend the same next step a failed run would get.
+	case run.EffectiveResumable(latest):
+		// Covers failed, stopped, and a lifecycle-succeeded run whose
+		// classified Outcome (intervention_required, no_changes) says the
+		// work is not actually done yet — decided by the same resolver
+		// "run resume" itself uses, so this recommendation is never wrong
+		// about whether resuming would actually be accepted.
 		return fmt.Sprintf("foundry run resume %s --approve", latest.ID)
 	default:
 		return ""

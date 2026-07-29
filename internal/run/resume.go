@@ -34,16 +34,15 @@ func (s *Service) Resume(ctx context.Context, ref string, opts ResumeOptions) (S
 	if err != nil {
 		return StartResult{}, err
 	}
-	// Stopped and failed are always resumable by lifecycle status alone.
-	// A run whose process exited zero (lifecycle status Succeeded) is also
-	// resumable when its classified work Outcome says the work itself is
-	// not actually done yet — intervention_required (the provider stopped
-	// waiting on a human) or no_changes (nothing was produced when a
-	// change was expected). A genuinely succeeded run is not resumable.
-	resumable := run.Status == StatusStopped || run.Status == StatusFailed ||
-		(run.Status == StatusSucceeded && run.Result.Outcome.Resumable())
-	if !resumable {
-		return StartResult{}, fmt.Errorf("%w: run %s is %s (%s), not resumable", ErrCannotResume, run.ID, run.Status, run.Result.Outcome)
+	// Resumability is decided from the run's EffectiveStatus, never from
+	// raw lifecycle Status alone — a run whose lifecycle Status is still
+	// the legacy "succeeded" (written before Outcome existed, or never
+	// reconciled) must resume exactly the same as one whose Status was
+	// already corrected, as long as its classified Outcome says the work
+	// itself is not actually done yet (intervention_required, no_changes).
+	// A genuinely succeeded run is not resumable.
+	if !EffectiveResumable(run) {
+		return StartResult{}, fmt.Errorf("%w: run %s is %s, not resumable", ErrCannotResume, run.ID, EffectiveStatus(run))
 	}
 
 	dir, err := s.repo.RunDir(run.ID)

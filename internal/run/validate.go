@@ -160,7 +160,13 @@ func (s *Service) validateInto(report *ValidationReport, run Run, seenActiveTask
 	if _, err := ParseStatus(string(run.Status)); err != nil {
 		report.fail("status", "unknown status "+string(run.Status))
 	} else {
-		report.pass("status", string(run.Status))
+		// The displayed detail is the run's EffectiveStatus, not the raw
+		// lifecycle Status: this is the same value reconciliation and every
+		// other display path use, so a report never says "reconciliation:
+		// intervention_required" on one line and "status: succeeded" on the
+		// next for the same run. The lifecycle Status itself is still what
+		// gets legality-checked above.
+		report.pass("status", EffectiveStatus(run))
 	}
 
 	if _, err := s.tasks.Load(run.TaskID); err != nil {
