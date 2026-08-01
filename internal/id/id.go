@@ -11,14 +11,15 @@ import (
 
 // Prefixes used across the runtime.
 const (
-	PrefixProject = "prj_"
-	PrefixMemory  = "mem_"
-	PrefixRun     = "run_"
-	PrefixOrg     = "org_"
-	PrefixAgent   = "agt_"
-	PrefixGoal    = "gol_"
-	PrefixTask    = "tsk_"
-	PrefixPlan    = "pln_"
+	PrefixProject  = "prj_"
+	PrefixMemory   = "mem_"
+	PrefixRun      = "run_"
+	PrefixOrg      = "org_"
+	PrefixAgent    = "agt_"
+	PrefixGoal     = "gol_"
+	PrefixTask     = "tsk_"
+	PrefixPlan     = "pln_"
+	PrefixDelivery = "dlv_"
 )
 
 // entropyBytes yields 128 bits of randomness per identifier — the same

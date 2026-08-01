@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
 )
@@ -50,7 +51,7 @@ func printTaskList(cmd *cobra.Command, tasks []task.Task) {
 	tw.Flush()
 }
 
-func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run) {
+func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run, deliveries []delivery.Delivery) {
 	out := cmd.OutOrStdout()
 	t := result.Task
 	fmt.Fprintf(out, "%s (%s)\n", t.Title, t.ID)
@@ -133,6 +134,18 @@ func printTaskDetail(cmd *cobra.Command, result task.ShowResult, runs []run.Run)
 			fmt.Fprintf(out, "- Active: %s (%s)\n", active.ID, active.Status)
 		}
 		if recommendation := runRecommendation(latest); recommendation != "" {
+			fmt.Fprintf(out, "- Recommended: %s\n", recommendation)
+		}
+	}
+
+	if len(deliveries) > 0 {
+		latest := deliveries[0]
+		fmt.Fprintln(out, "\nDelivery:")
+		fmt.Fprintf(out, "- Latest: %s (%s)\n", latest.ID, latest.Status)
+		if latest.Target.IntegrationCommit != "" {
+			fmt.Fprintf(out, "- Integration commit: %s\n", latest.Target.IntegrationCommit)
+		}
+		if recommendation := deliveryRecommendation(latest); recommendation != "" {
 			fmt.Fprintf(out, "- Recommended: %s\n", recommendation)
 		}
 	}

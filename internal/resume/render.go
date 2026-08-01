@@ -85,6 +85,7 @@ func renderTerminal(b Briefing) string {
 
 	writeWorkTerminal(&out, b.Work)
 	writeExecutionTerminal(&out, b.Execution)
+	writeDeliveryTerminal(&out, b.Delivery)
 
 	section(&out, contextSection)
 	out.WriteString(orParagraph(embedContext(b.Context), "No current context recorded."))
@@ -146,6 +147,7 @@ func renderMarkdown(b Briefing) string {
 
 	out.WriteString(workMarkdown(b.Work))
 	out.WriteString(executionMarkdown(b.Execution))
+	out.WriteString(deliveryMarkdown(b.Delivery))
 
 	out.WriteString("\n## Operational Rules\n\n")
 	for _, operatingRule := range b.Rules {

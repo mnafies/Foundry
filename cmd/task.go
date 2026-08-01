@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/project"
 	"github.com/mnafies/foundry/internal/run"
 	"github.com/mnafies/foundry/internal/task"
@@ -169,10 +170,11 @@ func newTaskShowCommand() *cobra.Command {
 				return taskFailure(cmd, asJSON, err)
 			}
 			runs := taskRuns(result.Task.ID)
+			deliveries := taskDeliveries(result.Task.ID)
 			if asJSON {
-				return writeJSON(cmd, taskShowJSON(result, runs))
+				return writeJSON(cmd, taskShowJSON(result, runs, deliveries))
 			}
-			printTaskDetail(cmd, result, runs)
+			printTaskDetail(cmd, result, runs, deliveries)
 			return nil
 		},
 	}
@@ -555,6 +557,28 @@ func taskRuns(taskID string) []run.Run {
 		return nil
 	}
 	return runs
+}
+
+// taskDeliveries looks up a task's reviewed deliveries for "task show". It
+// degrades to nil on any error: an absent or unreadable delivery store must
+// never break showing the task itself, since delivery is an optional
+// extension, and delivery data is never the task's own source of truth —
+// this only derives a display from the delivery index.
+func taskDeliveries(taskID string) []delivery.Delivery {
+	root, err := project.DiscoverFromWD()
+	if err != nil {
+		return nil
+	}
+	service := delivery.NewService(root, delivery.Options{})
+	initialized, err := service.Initialized()
+	if err != nil || !initialized {
+		return nil
+	}
+	deliveries, err := service.List(delivery.ListFilter{TaskID: taskID})
+	if err != nil {
+		return nil
+	}
+	return deliveries
 }
 
 // taskFailure renders a failure: structured in JSON mode, ordinary otherwise.

@@ -17,6 +17,19 @@ Founder → Foundry → AI Company Runtime → ORCH / Claude Code / Codex / Gemi
 go build -o foundry .
 ```
 
+## Web UI
+
+Foundry juga memiliki operational web UI untuk mengelola runtime project yang
+sama melalui Docker Compose:
+
+```sh
+docker compose up -d --build
+```
+
+Lalu buka `http://localhost:8080`.
+
+Lihat [docs/web-ui-user-guide.md](docs/web-ui-user-guide.md).
+
 ## Commands
 
 ### Create a project

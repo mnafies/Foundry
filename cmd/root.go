@@ -48,6 +48,7 @@ them to work building software autonomously.`,
 		newTaskCommand(),
 		newPlanCommand(),
 		newRunCommand(),
+		newDeliveryCommand(),
 		newStatusCommand(),
 		newResumeCommand(),
 	)

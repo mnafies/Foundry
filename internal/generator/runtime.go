@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mnafies/foundry/internal/constitution"
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/memory"
 	"github.com/mnafies/foundry/internal/orchsync"
 	"github.com/mnafies/foundry/internal/organization"
@@ -52,6 +53,9 @@ func initializeRuntime(ctx context.Context, root string, spec Specification, opt
 	if err := initializeExecution(root); err != nil {
 		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
 	}
+	if err := initializeDelivery(root); err != nil {
+		return fmt.Errorf("%w: %w", ErrRuntimeFailed, err)
+	}
 	return nil
 }
 
@@ -72,6 +76,15 @@ func initializeWork(root string) error {
 // a fake, pre-existing execution history.
 func initializeExecution(root string) error {
 	_, err := run.NewRepository(root).Ensure()
+	return err
+}
+
+// initializeDelivery scaffolds the project's reviewed-delivery store:
+// config.yaml, an empty index, and the deliveries/locks directories. It
+// never creates a delivery — a generated project is never handed a fake,
+// pre-existing review or integration history.
+func initializeDelivery(root string) error {
+	_, err := delivery.NewRepository(root).Ensure()
 	return err
 }
 

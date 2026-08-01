@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/project"
 	"github.com/mnafies/foundry/internal/run"
 )
@@ -223,10 +224,11 @@ func newRunShowCommand() *cobra.Command {
 			if err != nil {
 				return runFailure(cmd, asJSON, err)
 			}
+			deliveries := runDeliveries(result.ID)
 			if asJSON {
-				return writeJSON(cmd, runJSON(result))
+				return writeJSON(cmd, runShowJSON(result, deliveries))
 			}
-			printRunDetail(cmd, result)
+			printRunDetail(cmd, result, deliveries)
 			return nil
 		},
 	}
@@ -480,6 +482,27 @@ func newRunCleanupCommand() *cobra.Command {
 	flags.BoolVar(&opts.Force, "force", false, "allow deleting a branch with unmerged commits")
 	flags.BoolVar(&asJSON, "json", false, "emit JSON instead of human-readable output")
 	return cleanupCmd
+}
+
+// runDeliveries looks up a run's deliveries for "run show". It degrades to
+// nil on any error: an absent or unreadable delivery store must never
+// break showing the run itself, since a run may exist without a delivery,
+// and delivery is never required for run validity.
+func runDeliveries(runID string) []delivery.Delivery {
+	root, err := project.DiscoverFromWD()
+	if err != nil {
+		return nil
+	}
+	service := delivery.NewService(root, delivery.Options{})
+	initialized, err := service.Initialized()
+	if err != nil || !initialized {
+		return nil
+	}
+	deliveries, err := service.List(delivery.ListFilter{RunID: runID})
+	if err != nil {
+		return nil
+	}
+	return deliveries
 }
 
 // runFailure renders a failure: structured in JSON mode, ordinary otherwise.

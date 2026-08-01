@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/run"
 )
 
@@ -33,6 +34,15 @@ func runJSON(r run.Run) any {
 		Status  string   `json:"status"`
 		Run     runEntry `json:"run"`
 	}{runResultVersion, "success", withEffectiveStatus(r)}
+}
+
+func runShowJSON(r run.Run, deliveries []delivery.Delivery) any {
+	return struct {
+		Version    int                 `json:"version"`
+		Status     string              `json:"status"`
+		Run        runEntry            `json:"run"`
+		Deliveries []delivery.Delivery `json:"deliveries,omitempty"`
+	}{runResultVersion, "success", withEffectiveStatus(r), deliveries}
 }
 
 func runPrepareJSON(result run.PrepareResult) any {

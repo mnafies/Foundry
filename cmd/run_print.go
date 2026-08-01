@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mnafies/foundry/internal/delivery"
 	"github.com/mnafies/foundry/internal/run"
 )
 
@@ -53,10 +54,20 @@ func printRunList(cmd *cobra.Command, runs []run.Run) {
 	tw.Flush()
 }
 
-func printRunDetail(cmd *cobra.Command, r run.Run) {
+func printRunDetail(cmd *cobra.Command, r run.Run, deliveries []delivery.Delivery) {
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "Run %s\n\n", r.ID)
 	printRunSummary(out, r)
+	if len(deliveries) > 0 {
+		latest := deliveries[0]
+		fmt.Fprintln(out, "\nDelivery:")
+		fmt.Fprintf(out, "- ID: %s\n", latest.ID)
+		fmt.Fprintf(out, "- Status: %s\n", latest.Status)
+		fmt.Fprintf(out, "- Target: %s\n", latest.Target.Branch)
+		if latest.Target.IntegrationCommit != "" {
+			fmt.Fprintf(out, "- Integration commit: %s\n", latest.Target.IntegrationCommit)
+		}
+	}
 }
 
 func printRunLogs(cmd *cobra.Command, result run.LogsResult) {

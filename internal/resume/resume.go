@@ -70,6 +70,7 @@ type Briefing struct {
 	Orch         Orch         `json:"orch"`
 	Work         Work         `json:"work"`
 	Execution    Execution    `json:"execution"`
+	Delivery     Delivery     `json:"delivery"`
 	Runtime      Runtime      `json:"runtime"`
 	NextStep     string       `json:"recommended_next_action"`
 }
@@ -219,6 +220,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Orch:         describeOrch(ctx, rt, opts, current.Orchestrator.Version),
 		Work:         work,
 		Execution:    describeExecution(rt),
+		Delivery:     describeDelivery(rt),
 		Runtime: Runtime{
 			Providers:    current.Providers,
 			Orchestrator: current.Orchestrator,

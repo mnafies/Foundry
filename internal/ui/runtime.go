@@ -113,6 +113,9 @@ func (p *Printer) Status(s status.Status) {
 	p.heading("Execution")
 	p.execution(s.Execution)
 
+	p.heading("Delivery")
+	p.delivery(s.Delivery)
+
 	p.heading("Providers")
 	p.tools(s.Providers)
 
@@ -242,6 +245,37 @@ func (p *Printer) execution(e status.Execution) {
 	if e.LatestRunID != "" {
 		p.field("Latest Run", e.LatestRunID)
 		p.field("Latest Status", e.LatestStatus)
+	}
+}
+
+// delivery renders the status view of the reviewed-delivery workflow.
+func (p *Printer) delivery(d status.Delivery) {
+	switch {
+	case !d.Initialized:
+		p.line("%s %s", p.paint(symbolWarn, colorYellow), "No deliveries")
+		p.line("Prepare: foundry delivery prepare <run>")
+		return
+	case !d.Healthy:
+		p.line("%s %s", p.paint(symbolMissing, colorRed), "Invalid")
+		if d.Detail != "" {
+			p.line("%s", p.dim(d.Detail))
+		}
+	default:
+		p.line("%s %s", p.paint(symbolOK, colorGreen), "Initialized")
+	}
+
+	p.field("Deliveries", itoa(d.Total)+" total")
+	p.field("Prepared", itoa(d.Prepared))
+	p.field("In Review", itoa(d.InReview))
+	p.field("Changes Requested", itoa(d.ChangesRequested))
+	p.field("Approved", itoa(d.Approved))
+	p.field("Integrated", itoa(d.Integrated))
+	p.field("Verified", itoa(d.Verified))
+	p.field("Completed", itoa(d.Completed))
+	p.field("Cleaned", itoa(d.Cleaned))
+	if d.LatestDeliveryID != "" {
+		p.field("Latest Delivery", d.LatestDeliveryID)
+		p.field("Latest Status", d.LatestStatus)
 	}
 }
 

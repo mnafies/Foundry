@@ -1,0 +1,9 @@
+.git
+.foundry/runs/worktrees
+nvim-macos-arm64
+nvim-macos-arm64.tar.gz
+tmp
+dist
+node_modules
+coverage
+*.log

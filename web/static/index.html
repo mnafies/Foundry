@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Foundry Dashboard</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="mark">F</span>
+          <div>
+            <strong>Foundry</strong>
+            <small>AI Software Company OS</small>
+          </div>
+        </div>
+        <nav>
+          <a href="#overview">Overview</a>
+          <a href="#operations">Operations</a>
+          <a href="#work">Work</a>
+          <a href="#execution">Execution</a>
+          <a href="#organization">Organization</a>
+          <a href="#memory">Memory</a>
+          <a href="#runtime">Runtime</a>
+        </nav>
+      </aside>
+
+      <main>
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Project Runtime</p>
+            <h1 id="project-name">Foundry</h1>
+          </div>
+          <button id="refresh" class="icon-button" type="button" title="Refresh dashboard" aria-label="Refresh dashboard">↻</button>
+        </header>
+
+        <section id="overview" class="section">
+          <div class="hero">
+            <div>
+              <p class="eyebrow">Current Goal</p>
+              <h2 id="current-goal">Loading runtime...</h2>
+              <p id="project-meta" class="muted"></p>
+            </div>
+            <div class="health" id="health-pill">Loading</div>
+          </div>
+
+          <div class="metrics" id="metrics"></div>
+          <div id="issues" class="notice hidden"></div>
+        </section>
+
+        <section id="operations" class="section ops-layout">
+          <div class="command-panel">
+            <div class="section-head">
+              <h2>Operations</h2>
+              <span id="operation-status" class="muted">Choose an action</span>
+            </div>
+            <div class="command-grid">
+              <label>
+                Area
+                <select id="action-group"></select>
+              </label>
+              <label>
+                Action
+                <select id="action-name"></select>
+              </label>
+            </div>
+            <form id="action-form" class="form-grid"></form>
+            <div class="form-actions">
+              <button id="run-action" class="primary-button" type="button">Run Action</button>
+              <button id="clear-action" class="secondary-button" type="button">Clear</button>
+            </div>
+          </div>
+          <div class="result-panel">
+            <div class="section-head">
+              <h2>Result</h2>
+            </div>
+            <pre id="action-result">No action run yet.</pre>
+          </div>
+        </section>
+
+        <section id="work" class="section split">
+          <div>
+            <div class="section-head">
+              <h2>Work</h2>
+              <span id="work-summary" class="muted"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Type</th>
+                    <th>Assignees</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="tasks"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div class="section-head">
+              <h2>Goals</h2>
+            </div>
+            <div id="goals" class="stack"></div>
+          </div>
+        </section>
+
+        <section id="execution" class="section split">
+          <div>
+            <div class="section-head">
+              <h2>Runs</h2>
+              <span id="run-summary" class="muted"></span>
+            </div>
+            <div id="runs" class="stack"></div>
+          </div>
+          <div>
+            <div class="section-head">
+              <h2>Deliveries</h2>
+              <span id="delivery-summary" class="muted"></span>
+            </div>
+            <div id="deliveries" class="stack"></div>
+          </div>
+        </section>
+
+        <section id="organization" class="section">
+          <div class="section-head">
+            <h2>Organization</h2>
+            <span id="org-summary" class="muted"></span>
+          </div>
+          <div id="agents" class="agent-grid"></div>
+        </section>
+
+        <section id="memory" class="section">
+          <div class="section-head">
+            <h2>Memory</h2>
+            <span id="memory-summary" class="muted"></span>
+          </div>
+          <div id="memory-list" class="memory-grid"></div>
+        </section>
+
+        <section id="runtime" class="section">
+          <div class="section-head">
+            <h2>Runtime Checks</h2>
+            <span id="updated-at" class="muted"></span>
+          </div>
+          <div id="checks" class="checks"></div>
+        </section>
+      </main>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>

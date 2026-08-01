@@ -1,0 +1,13 @@
+services:
+  foundry-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      FOUNDRY_ROOT: /workspace
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/workspace
+    restart: unless-stopped

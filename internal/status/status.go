@@ -33,6 +33,7 @@ type Status struct {
 	Orch         OrchIntegration `json:"orch"`
 	Work         Work            `json:"work"`
 	Execution    Execution       `json:"execution"`
+	Delivery     Delivery        `json:"delivery"`
 	Providers    []Tool          `json:"providers"`
 	Orchestrator Tool            `json:"orchestrator"`
 	LastRun      LastRun         `json:"last_run"`
@@ -143,6 +144,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 		Orch:         describeOrch(ctx, rt, opts, orchestrator.Version),
 		Work:         describeWork(rt),
 		Execution:    describeExecution(rt),
+		Delivery:     describeDelivery(rt),
 		Providers:    detect(ctx, opts.Providers),
 		Orchestrator: orchestrator,
 	}
@@ -177,6 +179,7 @@ func Build(ctx context.Context, rt *runtime.Runtime, validation runtime.Validati
 	status.Issues = append(status.Issues, orchIssues(status.Orch)...)
 	status.Issues = append(status.Issues, workIssues(status.Work)...)
 	status.Issues = append(status.Issues, executionIssues(status.Execution)...)
+	status.Issues = append(status.Issues, deliveryIssues(status.Delivery)...)
 	status.Ready = len(status.Issues) == 0
 	return status
 }
